@@ -1,0 +1,41 @@
+{
+  "locals": {
+    "sql_writer_authority_table_arn": "arn:aws:dynamodb:${var.aws_region}:${var.aws_account_id}:table/demo-dev-data-sql-writer-authority"
+  },
+  "resource": {
+    "aws_iam_policy": {
+      "dev_sql_writer_authority": {
+        "count": "${var.dev_cicd_installation_only ? 0 : 1}",
+        "name": "demo-dev-sql-writer-authority",
+        "description": "Conditional registry access for trusted DEV SQL writer authority runtime.",
+        "policy": "${jsonencode({Version = \"2012-10-17\", Statement = [{Effect = \"Allow\", Action = [\"dynamodb:GetItem\", \"dynamodb:PutItem\"], Resource = local.sql_writer_authority_table_arn, Condition = {\"ForAllValues:StringEquals\" = {\"dynamodb:LeadingKeys\" = [\"sql-primary\"]}, Null = {\"dynamodb:LeadingKeys\" = \"false\"}}}]})}",
+        "tags": {
+          "Project": "demo",
+          "Environment": "dev",
+          "ManagedBy": "terraform",
+          "Owner": "kendall"
+        }
+      }
+    },
+    "aws_iam_role_policy": {
+      "dev_sql_writer_authority_lifecycle": {
+        "count": "${!var.dev_cicd_installation_only && var.dev_operator_arn == \"arn:aws:iam::${var.aws_account_id}:role/TerragruntDemoDevOperator\" ? 1 : 0}",
+        "name": "demo-dev-sql-writer-table-lifecycle",
+        "role": "TerragruntDemoDevOperator",
+        "policy": "${jsonencode({Version = \"2012-10-17\", Statement = [{Effect = \"Allow\", Action = [\"dynamodb:CreateTable\", \"dynamodb:DeleteTable\", \"dynamodb:DescribeContinuousBackups\", \"dynamodb:DescribeTable\", \"dynamodb:DescribeTimeToLive\", \"dynamodb:ListTagsOfResource\", \"dynamodb:TagResource\", \"dynamodb:UntagResource\", \"dynamodb:UpdateTable\"], Resource = local.sql_writer_authority_table_arn}]})}"
+      },
+      "dev_sql_data_lifecycle": {
+        "count": "${!var.dev_cicd_installation_only && var.dev_operator_arn == \"arn:aws:iam::${var.aws_account_id}:role/TerragruntDemoDevOperator\" ? 1 : 0}",
+        "name": "demo-dev-sql-data-lifecycle",
+        "role": "TerragruntDemoDevOperator",
+        "policy": "${jsonencode({Version = \"2012-10-17\", Statement = [{Effect = \"Allow\", Action = \"ec2:CreateLaunchTemplate\", Resource = \"arn:aws:ec2:${var.aws_region}:${var.aws_account_id}:launch-template/*\", Condition = {StringEquals = {\"aws:RequestTag/Project\" = \"demo\", \"aws:RequestTag/Environment\" = \"dev\"}}}, {Effect = \"Allow\", Action = \"ec2:CreateTags\", Resource = \"arn:aws:ec2:${var.aws_region}:${var.aws_account_id}:launch-template/*\", Condition = {StringEquals = {\"ec2:CreateAction\" = \"CreateLaunchTemplate\", \"aws:RequestTag/Project\" = \"demo\", \"aws:RequestTag/Environment\" = \"dev\"}}}, {Effect = \"Allow\", Action = [\"ec2:CreateLaunchTemplateVersion\", \"ec2:ModifyLaunchTemplate\", \"ec2:DeleteLaunchTemplate*\", \"ec2:CreateTags\", \"ec2:DeleteTags\"], Resource = \"arn:aws:ec2:${var.aws_region}:${var.aws_account_id}:launch-template/*\", Condition = {StringEquals = {\"aws:ResourceTag/Project\" = \"demo\", \"aws:ResourceTag/Environment\" = \"dev\"}}}, {Effect = \"Allow\", Action = [\"ec2:DescribeLaunchTemplates\", \"route53:CreateHostedZone\", \"route53:GetChange\"], Resource = \"*\"}, {Effect = \"Allow\", Action = [\"route53:GetHostedZone\", \"route53:ListTagsForResource\", \"route53:ChangeTagsForResource\", \"route53:UpdateHostedZoneComment\", \"route53:ListResourceRecordSets\", \"route53:DeleteHostedZone\"], Resource = \"arn:aws:route53:::hostedzone/*\"}]})}"
+      }
+    }
+  },
+  "output": {
+    "dev_sql_writer_authority_policy_arn": {
+      "description": "Policy for the trusted DEV writer authority execution role when installed.",
+      "value": "${one(aws_iam_policy.dev_sql_writer_authority[*].arn)}"
+    }
+  }
+}

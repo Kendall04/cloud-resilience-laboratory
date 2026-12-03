@@ -1,0 +1,58 @@
+name: CI - Repo Hygiene
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  repo-hygiene:
+    name: Actionlint • Shellcheck • Format
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Validate local portfolio contracts (no dependencies or browser)
+        shell: bash
+        run: |
+          set -euo pipefail
+          node -e "if (Number(process.versions.node.split('.')[0]) < 20) throw new Error('Existing Node 20+ required; no installation performed')"
+          node --test portfolio/test-contract.mjs
+          python3 -I -B -m unittest discover -s portfolio/product/hosting -p test_publish.py -v
+
+      - name: Validate SQL recovery and storage suites (offline, zero skips)
+        shell: bash
+        run: python3 -I -B scripts/tests/run_recovery_ci.py
+
+      - name: Test infrastructure and CI reproducibility
+        run: python3 -I -B -m unittest discover -s scripts/tests/reproducibility -v
+
+      - name: Verify automatic API delivery and promotion contracts (offline)
+        run: python3 -I -B -m unittest discover -s scripts/tests/api_delivery -v
+
+      - name: Install verified hygiene tools
+        run: python3 -I -B .github/scripts/ci/install-tools.py actionlint shellcheck terraform terragrunt
+
+      - name: Actionlint
+        run: |
+          python3 -I -B .github/scripts/ci/lint-actions.py
+
+      - name: Bash syntax
+        run: |
+          set -euo pipefail
+          for file in scripts/*.sh scripts/tests/*.sh scripts/nat/*.sh .github/scripts/cd/*.sh .github/scripts/cd/tests/*.sh; do
+            bash -n "$file"
+          done
+          bash -n scripts/tests/fake-readiness-aws
+
+      - name: Shellcheck
+        run: shellcheck scripts/*.sh scripts/tests/*.sh scripts/nat/*.sh .github/scripts/cd/*.sh .github/scripts/cd/tests/*.sh scripts/tests/fake-readiness-aws
+
+      - name: Terraform fmt
+        run: terraform fmt -check -recursive
+
+      - name: Terragrunt HCL fmt
+        run: terragrunt hcl format --check --working-dir terraform/live

@@ -1,0 +1,530 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "ECS V2 · piezas de la recuperación SQL",
+    "locale": "es",
+    "output": "docs/interactive/ecs-sql-components.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/Kendall04/terragrunt_demo.git",
+      "revision": "bd5d85de370c8a0ae77c3b4a769d3157c0af34bb",
+      "link_mode": "web"
+    }
+  },
+  "components": [
+    {
+      "id": "detector",
+      "type": "backend",
+      "label": "Detector SQL",
+      "sublabel": "Lambda .NET · cada minuto",
+      "pos": [
+        40,
+        90
+      ],
+      "size": [
+        220,
+        86
+      ],
+      "tag": "CALIFICADO",
+      "sources": [
+        {
+          "path": "terraform/infra/security/sql-incident-detection.tf",
+          "line": 296,
+          "end_line": 315
+        }
+      ]
+    },
+    {
+      "id": "events",
+      "type": "messagebus",
+      "label": "EventBridge",
+      "sublabel": "Incidentes y programaciones",
+      "pos": [
+        340,
+        90
+      ],
+      "size": [
+        220,
+        86
+      ],
+      "tag": "CALIFICADO",
+      "sources": [
+        {
+          "path": "terraform/infra/security/sql-incident-coordinator.tf",
+          "line": 177,
+          "end_line": 188
+        },
+        {
+          "path": "terraform/infra/security/sql-coordinator-monitoring.tf",
+          "line": 2,
+          "end_line": 10
+        }
+      ]
+    },
+    {
+      "id": "coordinator",
+      "type": "messagebus",
+      "label": "Step Functions",
+      "sublabel": "Coordinador Standard",
+      "pos": [
+        640,
+        90
+      ],
+      "size": [
+        220,
+        86
+      ],
+      "tag": "CALIFICADO",
+      "sources": [
+        {
+          "path": "terraform/infra/security/sql-incident-coordinator.tf",
+          "line": 146,
+          "end_line": 170
+        }
+      ]
+    },
+    {
+      "id": "operator",
+      "type": "external",
+      "label": "Operador",
+      "sublabel": "Alta · retiro · continuar · descartar",
+      "pos": [
+        940,
+        90
+      ],
+      "size": [
+        220,
+        86
+      ],
+      "tag": "CALIFICADO",
+      "sources": [
+        {
+          "path": "scripts/sql_recovery/lifecycle.py",
+          "line": 16,
+          "end_line": 38
+        }
+      ]
+    },
+    {
+      "id": "gateway",
+      "type": "backend",
+      "label": "Gateway Lambda",
+      "sublabel": "Python · un solo punto de efectos",
+      "pos": [
+        640,
+        300
+      ],
+      "size": [
+        220,
+        86
+      ],
+      "tag": "CALIFICADO",
+      "sources": [
+        {
+          "path": "terraform/infra/security/sql-service-recovery.tf",
+          "line": 216,
+          "end_line": 245
+        }
+      ]
+    },
+    {
+      "id": "authority",
+      "type": "database",
+      "label": "DynamoDB",
+      "sublabel": "Autoridad · diario · recibos",
+      "pos": [
+        940,
+        300
+      ],
+      "size": [
+        220,
+        86
+      ],
+      "tag": "CALIFICADO",
+      "sources": [
+        {
+          "path": "terraform/modules/target/dev/data/sql-writer-authority.tf.json",
+          "line": 3,
+          "end_line": 32
+        }
+      ]
+    },
+    {
+      "id": "issuer",
+      "type": "security",
+      "label": "Emisor TLS",
+      "sublabel": "Lambda · CA en KMS",
+      "pos": [
+        340,
+        300
+      ],
+      "size": [
+        220,
+        86
+      ],
+      "tag": "CALIFICADO",
+      "sources": [
+        {
+          "path": "terraform/infra/security/sql-tls.tf",
+          "line": 73,
+          "end_line": 92
+        },
+        {
+          "path": "terraform/infra/security/sql-tls.tf",
+          "line": 151,
+          "end_line": 175
+        }
+      ]
+    },
+    {
+      "id": "ssm",
+      "type": "cloud",
+      "label": "SSM Run Command",
+      "sublabel": "Documentos revisados por hash",
+      "pos": [
+        40,
+        300
+      ],
+      "size": [
+        220,
+        86
+      ],
+      "tag": "CALIFICADO",
+      "sources": [
+        {
+          "path": "terraform/infra/security/sql-replacement.tf",
+          "line": 19,
+          "end_line": 38
+        },
+        {
+          "path": "terraform/infra/security/sql-tls.tf",
+          "line": 109,
+          "end_line": 128
+        }
+      ]
+    },
+    {
+      "id": "host",
+      "type": "database",
+      "label": "SQL Express en EC2",
+      "sublabel": "Plantilla + AMI · bootstrap",
+      "pos": [
+        40,
+        510
+      ],
+      "size": [
+        220,
+        86
+      ],
+      "tag": "CALIFICADO",
+      "sources": [
+        {
+          "path": "terraform/modules/target/dev/data/ordinary-main.tf",
+          "line": 8,
+          "end_line": 37
+        },
+        {
+          "path": "operations/sql-backup/image/bootstrap.py",
+          "line": 666,
+          "end_line": 705
+        }
+      ]
+    },
+    {
+      "id": "ebs",
+      "type": "database",
+      "label": "EBS de datos",
+      "sublabel": "Snapshots DLM del escritor activo",
+      "pos": [
+        340,
+        510
+      ],
+      "size": [
+        220,
+        86
+      ],
+      "tag": "CALIFICADO",
+      "sources": [
+        {
+          "path": "terraform/infra/security/sql-snapshot-policy.tf",
+          "line": 38,
+          "end_line": 58
+        }
+      ]
+    },
+    {
+      "id": "backups",
+      "type": "database",
+      "label": "Backups S3",
+      "sublabel": "Versionado · SSE-KMS · 7 días",
+      "pos": [
+        640,
+        510
+      ],
+      "size": [
+        220,
+        86
+      ],
+      "tag": "CALIFICADO",
+      "sources": [
+        {
+          "path": "terraform/infra/security/sql-backup-storage.tf",
+          "line": 72,
+          "end_line": 91
+        }
+      ]
+    },
+    {
+      "id": "dns",
+      "type": "cloud",
+      "label": "Route 53 privada",
+      "sublabel": "sql.demo.internal",
+      "pos": [
+        940,
+        510
+      ],
+      "size": [
+        220,
+        86
+      ],
+      "tag": "CALIFICADO",
+      "sources": [
+        {
+          "path": "terraform/modules/target/dev/data/ordinary-main.tf",
+          "line": 66,
+          "end_line": 75
+        }
+      ]
+    },
+    {
+      "id": "ecs",
+      "type": "backend",
+      "label": "API en ECS",
+      "sublabel": "TLS Mandatory · CA fijada",
+      "pos": [
+        940,
+        720
+      ],
+      "size": [
+        220,
+        86
+      ],
+      "tag": "CALIFICADO",
+      "sources": [
+        {
+          "path": "terraform/modules/target/dev/apps/modules/ecs_service/service.tf",
+          "line": 1,
+          "end_line": 26
+        }
+      ]
+    },
+    {
+      "id": "health",
+      "type": "security",
+      "label": "Backup Health",
+      "sublabel": "Monitor · cada 30 min",
+      "pos": [
+        640,
+        720
+      ],
+      "size": [
+        220,
+        86
+      ],
+      "tag": "CALIFICADO",
+      "sources": [
+        {
+          "path": "scripts/sql_recovery/backup_health.py",
+          "line": 59,
+          "end_line": 128
+        }
+      ]
+    },
+    {
+      "id": "alerts",
+      "type": "messagebus",
+      "label": "Alarma y SNS",
+      "sublabel": "CloudWatch · email",
+      "pos": [
+        340,
+        720
+      ],
+      "size": [
+        220,
+        86
+      ],
+      "tag": "CALIFICADO",
+      "sources": [
+        {
+          "path": "terraform/infra/security/sql-coordinator-monitoring.tf",
+          "line": 136,
+          "end_line": 153
+        }
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "detector-events",
+      "from": "detector",
+      "to": "events",
+      "label": "incidente",
+      "variant": "default"
+    },
+    {
+      "id": "events-coordinator",
+      "from": "events",
+      "to": "coordinator",
+      "label": "ejecución",
+      "variant": "default"
+    },
+    {
+      "id": "operator-coordinator",
+      "from": "operator",
+      "to": "coordinator",
+      "label": "petición explícita",
+      "variant": "default"
+    },
+    {
+      "id": "coordinator-gateway",
+      "from": "coordinator",
+      "to": "gateway",
+      "label": "START / POLL",
+      "variant": "default"
+    },
+    {
+      "id": "gateway-authority",
+      "from": "gateway",
+      "to": "authority",
+      "label": "permiso y recibo",
+      "variant": "security"
+    },
+    {
+      "id": "gateway-ssm",
+      "from": "gateway",
+      "to": "ssm",
+      "label": "comando con hash",
+      "variant": "security",
+      "fromSide": "bottom",
+      "toSide": "right",
+      "via": [
+        [
+          750,
+          440
+        ],
+        [
+          300,
+          440
+        ],
+        [
+          300,
+          343
+        ]
+      ]
+    },
+    {
+      "id": "gateway-issuer",
+      "from": "gateway",
+      "to": "issuer",
+      "label": "emitir",
+      "variant": "security",
+      "fromSide": "left",
+      "toSide": "right"
+    },
+    {
+      "id": "ssm-host",
+      "from": "ssm",
+      "to": "host",
+      "label": "pasos del host",
+      "variant": "default"
+    },
+    {
+      "id": "host-ebs",
+      "from": "host",
+      "to": "ebs",
+      "label": "datos",
+      "variant": "default"
+    },
+    {
+      "id": "host-backups",
+      "from": "host",
+      "to": "backups",
+      "label": "backup horario",
+      "variant": "default"
+    },
+    {
+      "id": "gateway-dns",
+      "from": "gateway",
+      "to": "dns",
+      "label": "registro A",
+      "variant": "default"
+    },
+    {
+      "id": "dns-ecs",
+      "from": "dns",
+      "to": "ecs",
+      "label": "resolución",
+      "variant": "default"
+    },
+    {
+      "id": "health-backups",
+      "from": "health",
+      "to": "backups",
+      "label": "leer y verificar",
+      "variant": "default"
+    },
+    {
+      "id": "health-alerts",
+      "from": "health",
+      "to": "alerts",
+      "label": "BackupUnhealthy",
+      "variant": "default"
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Plano de control · root Security",
+      "wraps": [
+        "detector",
+        "events",
+        "coordinator",
+        "gateway",
+        "issuer",
+        "ssm"
+      ],
+      "pad": 24
+    },
+    {
+      "kind": "region",
+      "label": "Escritor SQL y copias",
+      "wraps": [
+        "host",
+        "ebs",
+        "backups"
+      ],
+      "pad": 24
+    }
+  ],
+  "cards": [
+    {
+      "dot": "slate",
+      "title": "Quién posee qué",
+      "items": [
+        "Terraform declara el esqueleto: plantilla, zona privada, tabla, documentos SSM, emisor y políticas. El coordinador posee la EC2 y el EBS dinámicos, el registro DNS y el selector DLM.",
+        "Solo la gateway ejecuta efectos y siempre con permiso de la tabla de autoridad. Los documentos SSM de recuperación y TLS se invocan por versión y hash revisados.",
+        "La API conecta a sql.demo.internal con Encrypt=Mandatory y la CA fijada; ningún cambio de IP llega a su configuración.",
+        "Backup Health lee S3 con el mismo lector que una restauración: una copia solo cuenta si verifica entera. Solo observa y avisa; no repara ni promueve."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Estado y límites · 3 dic 2026",
+      "items": [
+        "Calificado en AWS DEV el 29 y 30 nov 2026 con los diez escenarios del runbook, y de nuevo el 2 y 3 dic para los arreglos posteriores. Cada laboratorio se retiró al terminar; la evidencia está fuera del repo.",
+        "Sin alta disponibilidad SQL ni PITR. Los tiempos medidos del 6 nov pertenecen a la recuperación supervisada anterior."
+      ]
+    }
+  ]
+}

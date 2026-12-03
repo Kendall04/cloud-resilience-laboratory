@@ -1,0 +1,117 @@
+{
+  "schemaVersion": 1,
+  "snapshot": "2026-11-29",
+  "scope": "Six current ECS views at the integrated SQL recovery revision; SQL recovery split into a decision workflow and a component view, the other four retargeted with moved citations; 12 historical originals unchanged",
+  "tool": {
+    "official_repository": "https://github.com/tt-a1i/archify",
+    "tag": "v3.1.0",
+    "commit": "1c2b42d660e4a7571813fb43839c79e3e9ca7720",
+    "artifact_url": "https://raw.githubusercontent.com/tt-a1i/archify/1c2b42d660e4a7571813fb43839c79e3e9ca7720/archify.zip",
+    "zip_sha256": "ffedc53390c9da6e859f41e432c5d2d0615a23cf00a503181f07efbba88a7ce8",
+    "bytes": 5017500,
+    "global_install": false,
+    "dependencies_installed": false,
+    "source": "Official pinned ZIP authenticated against the existing docs/interactive/GENERATION.json provenance; isolated local execution."
+  },
+  "nodeVersion": "24.22.1",
+  "sourceRevision": "bd5d85de370c8a0ae77c3b4a769d3157c0af34bb",
+  "command": "node <authenticated-archify>/bin/archify.mjs finalize <type> docs/interactive/source/<id>.json docs/interactive/<id>.html --repo-root . --quality showcase --out-dir <new-evidence> --json",
+  "diagrams": [
+    {
+      "id": "ecs-platform",
+      "source": "source/ecs-platform.json",
+      "output": "ecs-platform.html",
+      "sourceSha256": "548cfacd7b032d5d15a40c7f57c48ff097022ec1666121e2c85ad0a5a7461f8e",
+      "htmlSha256": "03a71c737b1d83825b1986cf45bbdd60451539700f741b20cdf93afe12678e9c",
+      "readingSha256": "28b4231d6617cf9364f5af358309d173098a0c52e612cfa73a46c0cbff266646",
+      "gates": {
+        "validate": "pass",
+        "deliver": "pass",
+        "check": "pass",
+        "browser-check": "pass"
+      },
+      "type": "architecture"
+    },
+    {
+      "id": "ecs-network",
+      "source": "source/ecs-network.json",
+      "output": "ecs-network.html",
+      "sourceSha256": "2a8df660187702947fb1a9b5c2ca8b122c3c8b905391c5026b037500f1295b30",
+      "htmlSha256": "e93a5c69cf55b49bd08d464ad8671dd6424f76053b1d65c1e60f83f27319e7b9",
+      "readingSha256": "6468ef7a36c45aaf14f7e231ce1c903cdfed5532a2730718a40edcaa5ed3d37e",
+      "gates": {
+        "validate": "pass",
+        "deliver": "pass",
+        "check": "pass",
+        "browser-check": "pass"
+      },
+      "type": "architecture"
+    },
+    {
+      "id": "ecs-sql-recovery",
+      "source": "source/ecs-sql-recovery.json",
+      "output": "ecs-sql-recovery.html",
+      "sourceSha256": "0aa17695c99f438d742a70d59d128a2205cc4b2750de26746eaff0b14f338db0",
+      "htmlSha256": "7ac400b1cc3bf63dd3ccd5804d206db522958c6a5d5885caaa88e3e31f5d0ec3",
+      "readingSha256": "9713040e7e2cfc4b19bdd48d34ff73a225106dda284b7d2e87c0579c313b6f1b",
+      "gates": {
+        "validate": "pass",
+        "deliver": "pass",
+        "check": "pass",
+        "browser-check": "pass"
+      },
+      "type": "workflow"
+    },
+    {
+      "id": "ecs-sql-components",
+      "type": "architecture",
+      "source": "source/ecs-sql-components.json",
+      "output": "ecs-sql-components.html",
+      "sourceSha256": "1a0df4bb87c85ebf5e28b1fd342fb2791f881644315866b3d1b01efd9cf8c94d",
+      "htmlSha256": "817f81e521d42f2759a9d4b201287b5d21f19e564fe29a450e5744a91055b43e",
+      "readingSha256": "5c18e4200b8f79c23127684987c45c2edf9322cf32035f0e5659671a7806139c",
+      "gates": {
+        "validate": "pass",
+        "deliver": "pass",
+        "check": "pass",
+        "browser-check": "pass"
+      }
+    },
+    {
+      "id": "ecs-trust",
+      "source": "source/ecs-trust.json",
+      "output": "ecs-trust.html",
+      "sourceSha256": "1c35b23a3da45e9801a4c730d1f4b6af116c6016e95412c045ccdb73cd8fe4eb",
+      "htmlSha256": "70204ba307311c03d4a7fdca8dec2f79720121603581a0e9581f5761bfc07ce2",
+      "readingSha256": "078fe24c6f3e93385b384b4afd231e8498f7a7beef25652591a43bbcca0de4f0",
+      "gates": {
+        "validate": "pass",
+        "deliver": "pass",
+        "check": "pass",
+        "browser-check": "pass"
+      },
+      "type": "architecture"
+    },
+    {
+      "id": "ecs-delivery",
+      "source": "source/ecs-delivery.json",
+      "output": "ecs-delivery.html",
+      "sourceSha256": "1d0b573d53444c0846a4b5522e8f7872cbc4be58603489f27bebee2cb1fcc95b",
+      "htmlSha256": "4baee654140831bb1b21d0af73bf1ab38de66eebda276a505999f4a9848fde35",
+      "readingSha256": "873a9db26181527d54e0391af3ca9f557006fd0581935a86f8c8915a09408b33",
+      "gates": {
+        "validate": "pass",
+        "deliver": "pass",
+        "check": "pass",
+        "browser-check": "pass"
+      },
+      "type": "architecture"
+    }
+  ],
+  "acceptedHistoryUnchanged": [
+    "GENERATION.json",
+    "GENERATION-V2.json",
+    "TRACEABILITY-V2.json",
+    "../portfolio/archify-pins.json"
+  ]
+}

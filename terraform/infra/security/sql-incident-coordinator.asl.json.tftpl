@@ -1,0 +1,1661 @@
+{
+  "Comment": "Diagnose and recover DEV SQL under conditional writer authority.",
+  "StartAt": "Check event envelope",
+  "TimeoutSeconds": 7200,
+  "States": {
+    "Check event envelope": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "And": [
+            {"Variable":"$.operation","IsPresent":true},
+            {"Or":[{"Variable":"$.operation","StringEquals":"reviewSqlCoordinator"},
+                   {"Variable":"$.operation","StringEquals":"checkWriterTls"},
+                   {"Variable":"$.operation","StringEquals":"checkSqlBackups"}]},
+            {"Variable":"$.scheduledAt","IsPresent":true},
+            {"Variable":"$.scheduledAt","IsTimestamp":true}
+          ],
+          "Next": "Initialize coordinator monitoring"
+        },
+        {
+          "And": [
+            {"Variable":"$.operation","IsPresent":true},
+            {"Or":[{"Variable":"$.operation","StringEquals":"initializeWriter"},
+                   {"Variable":"$.operation","StringEquals":"retireWriter"},
+                   {"Variable":"$.operation","StringEquals":"renewWriterTls"},
+                   {"Variable":"$.operation","StringEquals":"continueIncident"},
+                   {"Variable":"$.operation","StringEquals":"discardCandidate"}]}
+          ],
+          "Next": "Initialize lifecycle request"
+        },
+        {
+          "And": [
+            {"Variable":"$.source","IsPresent":true},
+            {"Variable":"$.source","StringEquals":"demo.sql-recovery"},
+            {"Variable":"$.detail-type","IsPresent":true},
+            {"Variable":"$.detail-type","StringEquals":"SQL Writer Incident"},
+            {"Variable":"$.account","IsPresent":true},
+            {"Variable":"$.account","StringEquals":"${account}"},
+            {"Variable":"$.region","IsPresent":true},
+            {"Variable":"$.region","StringEquals":"${region}"},
+            {"Variable":"$.detail.schema","IsPresent":true},
+            {"Variable":"$.detail.schema","StringEquals":"sql-writer-incident.v2"},
+            {"Variable":"$.detail.environment","IsPresent":true},
+            {"Variable":"$.detail.environment","StringEquals":"dev"},
+            {"Variable":"$.detail.incidentId","IsPresent":true},
+            {"Variable":"$.detail.incidentId","IsString":true},
+            {"Variable":"$.detail.firstObservedAt","IsPresent":true},
+            {"Variable":"$.detail.firstObservedAt","IsTimestamp":true},
+            {"Variable":"$.detail.detectedAt","IsPresent":true},
+            {"Variable":"$.detail.detectedAt","IsTimestamp":true},
+            {"Variable":"$.time","IsPresent":true},
+            {"Variable":"$.time","IsTimestamp":true}
+          ],
+          "Next": "Initialize incident"
+        }
+      ],
+      "Default": "Reject malformed event"
+    },
+    "Reject malformed event": {
+      "Type": "Pass",
+      "Parameters": {"status":"rejected"},
+      "End": true
+    },
+    "Initialize coordinator monitoring": {
+      "Type":"Pass",
+      "Parameters":{"operation.$":"$.operation","scheduledAt.$":"$.scheduledAt","enabled":${monitor_enabled}},
+      "Next":"Check coordinator monitoring binding"
+    },
+    "Check coordinator monitoring binding": {
+      "Type":"Choice",
+      "Choices":[{"Variable":"$.enabled","BooleanEquals":true,"Next":"Inspect coordinator monitoring"}],
+      "Default":"Reject malformed event"
+    },
+    "Inspect coordinator monitoring": {
+      "Type":"Task","Resource":"arn:aws:states:::lambda:invoke","TimeoutSeconds":42,
+      "Parameters":{"FunctionName":"${service_recovery_arn}","Payload":{
+        "operation.$":"$.operation","scheduledAt.$":"$.scheduledAt","executionId.$":"$$.Execution.Id"
+      }},
+      "ResultSelector":{"value.$":"$.Payload"},"ResultPath":"$.monitor",
+      "Next":"Check coordinator notice",
+      "Catch":[{"ErrorEquals":["States.ALL"],"ResultPath":null,"Next":"Coordinator monitoring unavailable"}]
+    },
+    "Check coordinator notice": {
+      "Type":"Choice",
+      "Choices":[{"Variable":"$.monitor.value.notice.noticeKey","IsPresent":true,"Next":"Publish coordinator notice"}],
+      "Default":"Return coordinator monitoring"
+    },
+    "Publish coordinator notice": {
+      "Type":"Task","Resource":"arn:aws:states:::sns:publish","TimeoutSeconds":6,
+      "Parameters":{
+        "TopicArn":"${alerts_topic_arn}","Subject":"DEV SQL coordinator needs operator review",
+        "Message.$":"States.Format('DEV SQL coordinator {}. Correlation: {}. Journal: {}.', $.monitor.value.notice.code, $.monitor.value.notice.correlation, $.monitor.value.notice.noticeKey)"
+      },
+      "ResultPath":null,"Next":"Coordinator notice accepted",
+      "Catch":[{"ErrorEquals":["States.ALL"],"ResultPath":null,"Next":"Coordinator notice uncertain"}]
+    },
+    "Coordinator notice accepted": {
+      "Type":"Pass","Result":"accepted","ResultPath":"$.delivery","Next":"Persist coordinator notice delivery"
+    },
+    "Coordinator notice uncertain": {
+      "Type":"Pass","Result":"unknown","ResultPath":"$.delivery","Next":"Persist coordinator notice delivery"
+    },
+    "Persist coordinator notice delivery": {
+      "Type":"Task","Resource":"arn:aws:states:::dynamodb:updateItem","TimeoutSeconds":6,
+      "Parameters":{
+        "TableName":"${table_name}","Key":{"writer_key":{"S.$":"$.monitor.value.notice.noticeKey"}},
+        "UpdateExpression":"SET notification_state = :result",
+        "ConditionExpression":"notification_state IN (:reserved, :result)",
+        "ExpressionAttributeValues":{":reserved":{"S":"reserved"},":result":{"S.$":"$.delivery"}}
+      },
+      "ResultPath":null,"Next":"Check coordinator notice delivery",
+      "Retry":[{"ErrorEquals":["States.ALL"],"IntervalSeconds":2,"MaxAttempts":1,"BackoffRate":1}],
+      "Catch":[{"ErrorEquals":["States.ALL"],"ResultPath":null,"Next":"Notification uncertain"}]
+    },
+    "Check coordinator notice delivery": {
+      "Type":"Choice",
+      "Choices":[{"Variable":"$.delivery","StringEquals":"accepted","Next":"Return coordinator monitoring"}],
+      "Default":"Notification uncertain"
+    },
+    "Return coordinator monitoring":{"Type":"Pass","InputPath":"$.monitor.value","End":true},
+    "Coordinator monitoring unavailable":{
+      "Type":"Fail","Error":"SqlCoordinatorMonitoringUnavailable","Cause":"The scheduled review could not verify its sources."
+    },
+    "Initialize lifecycle request": {
+      "Type":"Pass",
+      "Parameters":{"input.$":"$","attempt":0,"command":"START","enabled":${lifecycle_enabled}},
+      "Next":"Check lifecycle binding"
+    },
+    "Check lifecycle binding": {
+      "Type":"Choice",
+      "Choices":[{"Variable":"$.enabled","BooleanEquals":true,"Next":"Run SQL lifecycle"}],
+      "Default":"Lifecycle disabled"
+    },
+    "Lifecycle disabled": {
+      "Type":"Pass","Result":{"status":"BLOCKED","code":"LIFECYCLE_DISABLED"},"End":true
+    },
+    "Run SQL lifecycle": {
+      "Type":"Task","Resource":"arn:aws:states:::lambda:invoke","TimeoutSeconds":43,
+      "Parameters":{"FunctionName":"${service_recovery_arn}","Payload":{
+        "operation":"runSqlLifecycle","input.$":"$.input","command.$":"$.command","execution.$":"$$.Execution.Id"
+      }},
+      "ResultSelector":{"value.$":"$.Payload"},"ResultPath":"$.lifecycle",
+      "Next":"Check lifecycle result",
+      "Catch":[{"ErrorEquals":["States.ALL"],"ResultPath":null,"Next":"Reconcile lifecycle response"}]
+    },
+    "Check lifecycle result": {
+      "Type":"Choice",
+      "Choices":[{"Variable":"$.lifecycle.value.nextCommand","IsPresent":true,"Next":"Advance lifecycle request"}],
+      "Default":"Return lifecycle result"
+    },
+    "Return lifecycle result": {"Type":"Pass","InputPath":"$.lifecycle.value","End":true},
+    "Reconcile lifecycle response": {
+      "Type":"Pass","Result":{"value":{"nextCommand":"POLL"}},"ResultPath":"$.lifecycle",
+      "Next":"Advance lifecycle request"
+    },
+    "Advance lifecycle request": {
+      "Type":"Pass","Parameters":{"input.$":"$.input","attempt.$":"States.MathAdd($.attempt, 1)",
+                                  "command.$":"$.lifecycle.value.nextCommand"},
+      "Next":"Check lifecycle budget"
+    },
+    "Check lifecycle budget": {
+      "Type":"Choice",
+      "Choices":[{"Variable":"$.attempt","NumericLessThan":150,"Next":"Wait for lifecycle readback"}],
+      "Default":"Lifecycle reconciliation required"
+    },
+    "Wait for lifecycle readback": {"Type":"Wait","Seconds":10,"Next":"Run SQL lifecycle"},
+    "Lifecycle reconciliation required": {
+      "Type":"Pass","Result":{"status":"UNKNOWN","code":"LIFECYCLE_RECONCILIATION_REQUIRED"},"End":true
+    },
+    "Initialize incident": {
+      "Type": "Pass",
+      "Parameters": {
+        "event.$": "$",
+        "incidentId.$": "$.detail.incidentId",
+        "journalKey.$": "States.Format('sql-incident#{}', $.detail.incidentId)",
+        "attempt": {"count":1},
+        "poll": {"count":0},
+        "ssm": null,
+        "host": null,
+        "assessment": {"value":{"schema":"sql-incident-diagnosis.v2","disposition":"incomplete"}},
+        "serviceRecoveryEnabled": ${service_recovery_enabled},
+        "ec2ObservationEnabled": ${ec2_observation_enabled},
+        "guestRebootEnabled": ${guest_reboot_enabled},
+        "replacementEnabled": ${replacement_enabled},
+        "promotionEnabled": ${promotion_enabled},
+        "promotion": {"value":{"status":"notAttempted"}},
+        "replacement": {"value":{"status":"notAttempted"}},
+        "instancePoll": {"count":0},
+        "instanceRecovery": {"value":{"status":"notAttempted"}},
+        "servicePoll": {"count":0},
+        "recovery": {"value":{"status":"notAttempted"}},
+        "claimed": {"value":false}
+      },
+      "ResultPath": "$",
+      "Next": "Admit incident"
+    },
+    "Claim incident": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::dynamodb:putItem",
+      "Parameters": {
+        "TableName": "${table_name}",
+        "Item": {
+          "writer_key": {"S.$":"$.journalKey"},
+          "incident_id": {"S.$":"$.incidentId"},
+          "execution_id": {"S.$":"$$.Execution.Id"},
+          "incident_status": {"S":"inProgress"},
+          "event_time": {"S.$":"$.event.time"},
+          "first_observed_at": {"S.$":"$.event.detail.firstObservedAt"},
+          "detected_at": {"S.$":"$.event.detail.detectedAt"},
+          "opened_at": {"S.$":"$$.Execution.StartTime"}
+        },
+        "ConditionExpression": "attribute_not_exists(writer_key)"
+      },
+      "TimeoutSeconds": 6,
+      "Next": "Set incident owner",
+      "ResultPath": null,
+      "Retry": [{
+        "ErrorEquals": ["States.Timeout", "DynamoDB.InternalServerError", "DynamoDB.ProvisionedThroughputExceededException", "DynamoDB.RequestLimitExceeded"],
+        "IntervalSeconds": 2,
+        "MaxAttempts": 1,
+        "BackoffRate": 1
+      }],
+      "Catch": [{"ErrorEquals":["States.ALL"],"ResultPath":null,"Next":"Read incident claim"}]
+    },
+    "Read incident claim": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::dynamodb:getItem",
+      "Parameters": {"TableName":"${table_name}","Key":{"writer_key":{"S.$":"$.journalKey"}},"ConsistentRead":true},
+      "TimeoutSeconds": 6,
+      "Next": "Check incident owner",
+      "ResultPath": "$.receipt",
+      "Retry": [{"ErrorEquals":["States.ALL"],"IntervalSeconds":2,"MaxAttempts":1,"BackoffRate":1}],
+      "Catch": [{"ErrorEquals":["States.ALL"],"ResultPath":null,"Next":"Journal unavailable"}]
+    },
+    "Check incident owner": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "And": [
+            {
+              "And": [
+                {"Variable":"$.receipt.Item.execution_id.S","IsPresent":true},
+                {"Variable":"$.receipt.Item.execution_id.S","StringEqualsPath":"$$.Execution.Id"}
+              ]
+            },
+            {"Variable":"$.receipt.Item.incident_status.S","StringEquals":"inProgress"}
+          ],
+          "Next": "Set incident owner"
+        },
+        {"Variable":"$.receipt.Item.incident_status.S","IsPresent":true,"Next":"Ignore duplicate"}
+      ],
+      "Default": "Journal unavailable"
+    },
+    "Set incident owner": {
+      "Type": "Pass",
+      "Parameters": {"value":true},
+      "ResultPath": "$.claimed",
+      "Next": "Dispatch owned incident"
+    },
+    "Dispatch owned incident": {
+      "Type": "Choice",
+      "Choices": [{"Variable":"$.terminal","IsPresent":true,"Next":"Persist incident outcome"}],
+      "Default": "Route admission"
+    },
+    "Ignore duplicate": {
+      "Type": "Pass",
+      "Parameters": {"incidentId.$":"$.incidentId","status":"duplicate","executionId.$":"$$.Execution.Id"},
+      "End": true
+    },
+    "Admit incident": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${function_arn}",
+        "Payload": {"operation":"admitSqlIncident","event.$":"$.event","attempt.$":"$.attempt.count"}
+      },
+      "TimeoutSeconds": 27,
+      "Next": "Check admission contract",
+      "ResultSelector": {"value.$":"$.Payload"},
+      "ResultPath": "$.assessment",
+      "Catch": [{"ErrorEquals":["States.ALL"],"ResultPath":null,"Next":"Check transport retry budget"}]
+    },
+    "Check admission contract": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "And": [
+            {"Variable":"$.assessment.value.schema","IsPresent":true},
+            {"Variable":"$.assessment.value.schema","StringEquals":"sql-incident-diagnosis.v2"},
+            {"Variable":"$.assessment.value.mutationAuthorized","IsPresent":true},
+            {"Variable":"$.assessment.value.mutationAuthorized","BooleanEquals":false},
+            {"Variable":"$.assessment.value.disposition","IsString":true}
+          ],
+          "Next": "Check admission ownership"
+        }
+      ],
+      "Default": "Check transport retry budget"
+    },
+    "Check admission ownership": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "And": [
+            {"Variable":"$.claimed.value","BooleanEquals":true},
+            {
+              "Or": [
+                {"Variable":"$.assessment.value.disposition","StringEquals":"rejected"},
+                {
+                  "And": [
+                    {"Variable":"$.assessment.value.incidentId","IsPresent":true},
+                    {"Variable":"$.assessment.value.incidentId","StringEqualsPath":"$.incidentId"}
+                  ]
+                }
+              ]
+            }
+          ],
+          "Next": "Route admission"
+        },
+        {
+          "And": [
+            {
+              "And": [
+                {"Variable":"$.assessment.value.incidentId","IsPresent":true},
+                {"Variable":"$.assessment.value.incidentId","StringEqualsPath":"$.incidentId"}
+              ]
+            },
+            {
+              "Or": [
+                {"Variable":"$.assessment.value.disposition","StringEquals":"collectEvidence"},
+                {"Variable":"$.assessment.value.disposition","StringEquals":"retry"},
+                {"Variable":"$.assessment.value.disposition","StringEquals":"escalate"}
+              ]
+            }
+          ],
+          "Next": "Claim incident"
+        },
+        {
+          "And": [
+            {"Variable":"$.assessment.value.disposition","StringEquals":"rejected"},
+            {"Variable":"$.assessment.value.blockers[0]","IsPresent":true},
+            {"Variable":"$.assessment.value.blockers[0]","StringEquals":"incident-expired"},
+            {"Variable":"$.attempt.count","NumericGreaterThan":1}
+          ],
+          "Next": "Incomplete diagnosis"
+        },
+        {
+          "Variable": "$.assessment.value.disposition",
+          "StringEquals": "rejected",
+          "Next": "Reject unadmitted incident"
+        }
+      ],
+      "Default": "Check transport retry budget"
+    },
+    "Reject unadmitted incident": {
+      "Type": "Pass",
+      "Parameters": {"incidentId.$":"$.incidentId","status":"rejected","executionId.$":"$$.Execution.Id"},
+      "End": true
+    },
+    "Route admission": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "And": [
+            {"Variable":"$.assessment.value.disposition","StringEquals":"collectEvidence"},
+            {"Variable":"$.assessment.value.hostCommand.instanceId","IsPresent":true},
+            {"Variable":"$.assessment.value.hostCommand.instanceId","IsString":true}
+          ],
+          "Next": "Read SSM connection"
+        },
+        {
+          "Variable": "$.assessment.value.disposition",
+          "StringEquals": "collectEvidence",
+          "Next": "Diagnose incident"
+        },
+        {
+          "And": [
+            {"Variable":"$.assessment.value.disposition","StringEquals":"rejected"},
+            {
+              "And": [
+                {"Variable":"$.assessment.value.blockers[0]","IsPresent":true},
+                {"Variable":"$.assessment.value.blockers[0]","StringEquals":"incident-expired"}
+              ]
+            },
+            {"Variable":"$.attempt.count","NumericGreaterThan":1}
+          ],
+          "Next": "Incomplete diagnosis"
+        },
+        {
+          "Variable": "$.assessment.value.disposition",
+          "StringEquals": "rejected",
+          "Next": "Reject obsolete incident"
+        },
+        {
+          "Variable": "$.assessment.value.disposition",
+          "StringEquals": "retry",
+          "Next": "Check diagnosis retry budget"
+        },
+        {
+          "Variable": "$.assessment.value.disposition",
+          "StringEquals": "escalate",
+          "Next": "Escalate diagnosis"
+        }
+      ],
+      "Default": "Check transport retry budget"
+    },
+    "Read SSM connection": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::aws-sdk:ssm:getConnectionStatus",
+      "Parameters": {"Target.$":"$.assessment.value.hostCommand.instanceId"},
+      "TimeoutSeconds": 5,
+      "Next": "Check SSM connection",
+      "ResultPath": "$.ssm",
+      "Catch": [{"ErrorEquals":["States.ALL"],"ResultPath":null,"Next":"Diagnose incident"}]
+    },
+    "Check SSM connection": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "And": [
+            {"Variable":"$.ssm.Status","IsPresent":true},
+            {"Variable":"$.ssm.Status","StringEquals":"connected"},
+            {"Variable":"$.ssm.Target","IsPresent":true},
+            {"Variable":"$.ssm.Target","StringEqualsPath":"$.assessment.value.hostCommand.instanceId"},
+            {"Variable":"$.assessment.value.hostCommand.comment","IsString":true},
+            {"Variable":"$.assessment.value.hostDispatchBefore","IsTimestamp":true},
+            {"Variable":"$$.State.EnteredTime","TimestampLessThanPath":"$.assessment.value.hostDispatchBefore"}
+          ],
+          "Next": "Observe SQL host"
+        }
+      ],
+      "Default": "Diagnose incident"
+    },
+    "Observe SQL host": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::aws-sdk:ssm:sendCommand",
+      "Parameters": {
+        "DocumentName": "${document_name}",
+        "DocumentVersion": "${document_version}",
+        "InstanceIds.$": "States.Array($.assessment.value.hostCommand.instanceId)",
+        "Comment.$": "$.assessment.value.hostCommand.comment",
+        "TimeoutSeconds": 30,
+        "MaxConcurrency": "1",
+        "MaxErrors": "0"
+      },
+      "TimeoutSeconds": 5,
+      "Next": "Check observation command",
+      "ResultPath": "$.command",
+      "Catch": [{"ErrorEquals":["States.ALL"],"ResultPath":null,"Next":"Diagnose incident"}]
+    },
+    "Check observation command": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "And": [
+            {"Variable":"$.command.Command.CommandId","IsPresent":true},
+            {"Variable":"$.command.Command.CommandId","IsString":true}
+          ],
+          "Next": "Check remaining polls"
+        }
+      ],
+      "Default": "Diagnose incident"
+    },
+    "Check remaining polls": {
+      "Type": "Choice",
+      "Choices": [{"Variable":"$.poll.count","NumericLessThan":4,"Next":"Wait for host observation"}],
+      "Default": "Diagnose incident"
+    },
+    "Wait for host observation": {
+      "Type": "Wait",
+      "Seconds": 4,
+      "Next": "Count observation poll"
+    },
+    "Count observation poll": {
+      "Type": "Pass",
+      "Parameters": {"count.$":"States.MathAdd($.poll.count, 1)"},
+      "ResultPath": "$.poll",
+      "Next": "Read host observation"
+    },
+    "Read host observation": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::aws-sdk:ssm:getCommandInvocation",
+      "Parameters": {
+        "CommandId.$": "$.command.Command.CommandId",
+        "InstanceId.$": "$.assessment.value.hostCommand.instanceId",
+        "PluginName": "observeSqlHost"
+      },
+      "TimeoutSeconds": 5,
+      "Next": "Check host observation",
+      "ResultPath": "$.host",
+      "Catch": [
+        {
+          "ErrorEquals": ["Ssm.InvocationDoesNotExistException"],
+          "ResultPath": null,
+          "Next": "Check remaining polls"
+        },
+        {"ErrorEquals":["States.ALL"],"ResultPath":null,"Next":"Diagnose incident"}
+      ]
+    },
+    "Check host observation": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "And": [
+            {"Variable":"$.host.Status","IsPresent":true},
+            {"Variable":"$.host.Status","StringEquals":"Success"}
+          ],
+          "Next": "Diagnose incident"
+        },
+        {
+          "And": [
+            {"Variable":"$.host.Status","IsPresent":true},
+            {
+              "Or": [
+                {"Variable":"$.host.Status","StringEquals":"Pending"},
+                {"Variable":"$.host.Status","StringEquals":"InProgress"},
+                {"Variable":"$.host.Status","StringEquals":"Delayed"},
+                {"Variable":"$.host.Status","StringEquals":"Cancelling"}
+              ]
+            }
+          ],
+          "Next": "Check remaining polls"
+        }
+      ],
+      "Default": "Diagnose incident"
+    },
+    "Diagnose incident": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${function_arn}",
+        "Payload": {
+          "operation": "diagnoseSqlIncident",
+          "event.$": "$.event",
+          "attempt.$": "$.attempt.count",
+          "ssmConnection.$": "$.ssm",
+          "hostInvocation.$": "$.host"
+        }
+      },
+      "TimeoutSeconds": 27,
+      "Next": "Check diagnosis contract",
+      "ResultSelector": {"value.$":"$.Payload"},
+      "ResultPath": "$.assessment",
+      "Catch": [{"ErrorEquals":["States.ALL"],"ResultPath":null,"Next":"Check transport retry budget"}]
+    },
+    "Check diagnosis contract": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "And": [
+            {"Variable":"$.assessment.value.schema","IsPresent":true},
+            {"Variable":"$.assessment.value.schema","StringEquals":"sql-incident-diagnosis.v2"},
+            {"Variable":"$.assessment.value.mutationAuthorized","IsPresent":true},
+            {"Variable":"$.assessment.value.mutationAuthorized","BooleanEquals":false},
+            {"Variable":"$.assessment.value.disposition","IsString":true},
+            {
+              "Or": [
+                {"Variable":"$.assessment.value.disposition","StringEquals":"rejected"},
+                {
+                  "And": [
+                    {"Variable":"$.assessment.value.incidentId","IsPresent":true},
+                    {"Variable":"$.assessment.value.incidentId","StringEqualsPath":"$.incidentId"}
+                  ]
+                }
+              ]
+            }
+          ],
+          "Next": "Record diagnosis"
+        }
+      ],
+      "Default": "Check transport retry budget"
+    },
+    "Record diagnosis": {
+      "Type":"Task","Resource":"arn:aws:states:::dynamodb:updateItem","TimeoutSeconds":6,
+      "Parameters":{
+        "TableName":"${table_name}","Key":{"writer_key":{"S.$":"$.journalKey"}},
+        "UpdateExpression":"SET diagnosed_at = :at, diagnosis = :diagnosis",
+        "ConditionExpression":"execution_id = :owner AND incident_status = :running",
+        "ExpressionAttributeValues":{
+          ":owner":{"S.$":"$$.Execution.Id"},":running":{"S":"inProgress"},
+          ":at":{"S.$":"$$.State.EnteredTime"},":diagnosis":{"S.$":"States.JsonToString($.assessment.value)"}
+        }
+      },
+      "ResultPath":null,"Next":"Route diagnosis",
+      "Retry":[{"ErrorEquals":["States.ALL"],"IntervalSeconds":2,"MaxAttempts":1,"BackoffRate":1}],
+      "Catch":[{"ErrorEquals":["States.ALL"],"ResultPath":null,"Next":"Journal unavailable"}]
+    },
+    "Route diagnosis": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "And": [
+            {"Variable":"$.assessment.value.disposition","StringEquals":"resolved"},
+            {"Variable":"$.assessment.value.classification","StringEquals":"transientResolved"}
+          ],
+          "Next": "Close transient incident"
+        },
+        {
+          "And": [
+            {"Variable":"$.assessment.value.disposition","StringEquals":"rejected"},
+            {
+              "And": [
+                {"Variable":"$.assessment.value.blockers[0]","IsPresent":true},
+                {"Variable":"$.assessment.value.blockers[0]","StringEquals":"incident-expired"}
+              ]
+            }
+          ],
+          "Next": "Incomplete diagnosis"
+        },
+        {
+          "Variable": "$.assessment.value.disposition",
+          "StringEquals": "rejected",
+          "Next": "Reject obsolete incident"
+        },
+        {
+          "Variable": "$.assessment.value.disposition",
+          "StringEquals": "retry",
+          "Next": "Check diagnosis retry budget"
+        },
+        {
+          "And": [
+            {"Variable":"$.assessment.value.disposition","StringEquals":"recommended"},
+            {"Variable":"$.assessment.value.strategy","StringEquals":"startSqlOnExistingInstance"},
+            {"Variable":"$.assessment.value.classification","StringEquals":"sqlServiceStopped"}
+          ],
+          "Next": "Check SQL service recovery enabled"
+        },
+        {
+          "And": [
+            {"Variable":"$.assessment.value.disposition","StringEquals":"recommended"},
+            {"Variable":"$.assessment.value.strategy","StringEquals":"waitForNativeEc2Recovery"},
+            {"Variable":"$.assessment.value.classification","StringEquals":"ec2SystemImpaired"}
+          ],
+          "Next": "Check native observation enabled"
+        },
+        {
+          "And": [
+            {"Variable":"$.assessment.value.disposition","StringEquals":"recommended"},
+            {"Variable":"$.assessment.value.strategy","StringEquals":"rebootGuest"},
+            {"Variable":"$.assessment.value.classification","StringEquals":"guestImpaired"}
+          ],
+          "Next": "Check guest reboot enabled"
+        },
+        {
+          "And": [
+            {"Variable":"$.assessment.value.disposition","StringEquals":"escalate"},
+            {"Variable":"$.assessment.value.strategy","StringEquals":"evaluateReplacement"},
+            {"Variable":"$.assessment.value.classification","StringEquals":"instanceTerminated"}
+          ],
+          "Next": "Check replacement enabled"
+        },
+        {
+          "And": [
+            {"Variable":"$.assessment.value.disposition","StringEquals":"escalate"},
+            {"Variable":"$.assessment.value.strategy","StringEquals":"evaluateRetiredWriter"},
+            {"Variable":"$.assessment.value.classification","StringEquals":"instanceRetired"},
+            {"Variable":"$.promotionEnabled","BooleanEquals":true}
+          ],
+          "Next":"Check replacement enabled"
+        },
+        {
+          "And": [
+            {"Variable":"$.assessment.value.disposition","StringEquals":"escalate"},
+            {"Variable":"$.assessment.value.strategy","StringEquals":"investigateAvailabilityZone"},
+            {"Variable":"$.assessment.value.classification","StringEquals":"possibleAvailabilityZoneImpact"}
+          ],
+          "Next": "Check replacement enabled"
+        },
+        {
+          "Variable": "$.assessment.value.disposition",
+          "StringEquals": "escalate",
+          "Next": "Escalate diagnosis"
+        }
+      ],
+      "Default": "Check transport retry budget"
+    },
+    "Check diagnosis retry budget": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "And": [
+            {"Variable":"$.attempt.count","NumericEquals":1},
+            {"Variable":"$.assessment.value.retryAfterSeconds","IsPresent":true},
+            {"Variable":"$.assessment.value.retryAfterSeconds","NumericEquals":30}
+          ],
+          "Next": "Wait before second assessment"
+        },
+        {
+          "And": [
+            {"Variable":"$.attempt.count","NumericEquals":2},
+            {"Variable":"$.assessment.value.retryAfterSeconds","IsPresent":true},
+            {"Variable":"$.assessment.value.retryAfterSeconds","NumericEquals":60}
+          ],
+          "Next": "Wait before final assessment"
+        }
+      ],
+      "Default": "Incomplete diagnosis"
+    },
+    "Check transport retry budget": {
+      "Type": "Choice",
+      "Choices": [
+        {"Variable":"$.attempt.count","NumericEquals":1,"Next":"Wait before second assessment"},
+        {"Variable":"$.attempt.count","NumericEquals":2,"Next":"Wait before final assessment"}
+      ],
+      "Default": "Incomplete diagnosis"
+    },
+    "Wait before second assessment": {
+      "Type": "Wait",
+      "Seconds": 30,
+      "Next": "Start next assessment"
+    },
+    "Wait before final assessment": {
+      "Type": "Wait",
+      "Seconds": 60,
+      "Next": "Start next assessment"
+    },
+    "Start next assessment": {
+      "Type": "Pass",
+      "Parameters": {
+        "event.$": "$.event",
+        "incidentId.$": "$.incidentId",
+        "journalKey.$": "$.journalKey",
+        "attempt": {"count.$":"States.MathAdd($.attempt.count, 1)"},
+        "poll": {"count":0},
+        "ssm": null,
+        "host": null,
+        "assessment.$": "$.assessment",
+        "serviceRecoveryEnabled.$": "$.serviceRecoveryEnabled",
+        "ec2ObservationEnabled.$": "$.ec2ObservationEnabled",
+        "guestRebootEnabled.$": "$.guestRebootEnabled",
+        "replacementEnabled.$": "$.replacementEnabled",
+        "promotionEnabled.$": "$.promotionEnabled",
+        "promotion.$": "$.promotion",
+        "replacement.$": "$.replacement",
+        "instancePoll.$": "$.instancePoll",
+        "instanceRecovery.$": "$.instanceRecovery",
+        "servicePoll.$": "$.servicePoll",
+        "recovery.$": "$.recovery",
+        "claimed.$": "$.claimed"
+      },
+      "ResultPath": "$",
+      "Next": "Admit incident"
+    },
+    "Close transient incident": {
+      "Type": "Pass",
+      "Parameters": {
+        "status": "transientResolved",
+        "reason": "fresh-sql-query-passed",
+        "notify": false,
+        "handoff": "none",
+        "notificationState": "unnecessary"
+      },
+      "ResultPath": "$.terminal",
+      "Next": "Persist incident outcome"
+    },
+    "Reject obsolete incident": {
+      "Type": "Pass",
+      "Parameters": {
+        "status": "rejected",
+        "reason": "admission-or-evidence-not-current",
+        "notify": false,
+        "handoff": "none",
+        "notificationState": "unnecessary"
+      },
+      "ResultPath": "$.terminal",
+      "Next": "Persist incident outcome"
+    },
+    "Escalate diagnosis": {
+      "Type": "Pass",
+      "Parameters": {
+        "status": "escalated",
+        "reason": "operator-review-required",
+        "notify": true,
+        "handoff": "none",
+        "notificationState": "pending"
+      },
+      "ResultPath": "$.terminal",
+      "Next": "Persist incident outcome"
+    },
+    "Incomplete diagnosis": {
+      "Type": "Pass",
+      "Parameters": {
+        "status": "incomplete",
+        "reason": "diagnosis-not-completed-within-budget",
+        "notify": true,
+        "handoff": "none",
+        "notificationState": "pending"
+      },
+      "ResultPath": "$.terminal",
+      "Next": "Ensure outcome has an owner"
+    },
+    "Ensure outcome has an owner": {
+      "Type": "Choice",
+      "Choices": [{"Variable":"$.claimed.value","BooleanEquals":true,"Next":"Persist incident outcome"}],
+      "Default": "Claim incident"
+    },
+    "Check SQL service recovery enabled": {
+      "Type": "Choice",
+      "Choices": [{"Variable":"$.serviceRecoveryEnabled","BooleanEquals":true,"Next":"Start SQL service"}],
+      "Default": "SQL service recovery disabled"
+    },
+    "Start SQL service": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${service_recovery_arn}",
+        "Payload": {
+          "operation": "startSqlService",
+          "event.$": "$.event",
+          "diagnosis.$": "$.assessment.value",
+          "ec2Recovery.$": "$.instanceRecovery.value",
+          "executionId.$": "$$.Execution.Id"
+        }
+      },
+      "TimeoutSeconds": 42,
+      "ResultSelector": {"value.$":"$.Payload"},
+      "ResultPath": "$.recovery",
+      "Next": "Check SQL service outcome",
+      "Catch": [{"ErrorEquals":["States.ALL"],"ResultPath":null,"Next":"Check service reconciliation budget"}]
+    },
+    "Check SQL service outcome": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "And": [
+            {"Variable":"$.recovery.value.schema","IsPresent":true},
+            {"Variable":"$.recovery.value.schema","StringEquals":"sql-service-recovery.v1"},
+            {"Variable":"$.recovery.value.incidentId","IsPresent":true},
+            {"Variable":"$.recovery.value.incidentId","StringEqualsPath":"$.incidentId"},
+            {"Variable":"$.recovery.value.status","IsString":true}
+          ],
+          "Next": "Route SQL service outcome"
+        }
+      ],
+      "Default": "Check service reconciliation budget"
+    },
+    "Route SQL service outcome": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "And": [
+            {"Variable":"$.recovery.value.status","StringEquals":"alreadyHealthy"},
+            {"Variable":"$.instanceRecovery.value.status","StringEquals":"sqlStopped"}
+          ],
+          "Next": "Close recovered instance"
+        },
+        {"Variable":"$.recovery.value.status","StringEquals":"alreadyHealthy","Next":"Close transient incident"},
+        {"Variable":"$.recovery.value.status","StringEquals":"recovered","Next":"Close recovered SQL service"},
+        {"Variable":"$.recovery.value.status","StringEquals":"failed","Next":"Record failed SQL service recovery"},
+        {"Variable":"$.recovery.value.status","StringEquals":"pending","Next":"Check service reconciliation budget"}
+      ],
+      "Default": "Escalate SQL service recovery"
+    },
+    "Check service reconciliation budget": {
+      "Type": "Choice",
+      "Choices": [{"Variable":"$.servicePoll.count","NumericLessThan":6,"Next":"Wait for service evidence"}],
+      "Default": "Record unresolved SQL service effect"
+    },
+    "Wait for service evidence": {
+      "Type": "Wait",
+      "Seconds": 15,
+      "Next": "Count service reconciliation attempt"
+    },
+    "Count service reconciliation attempt": {
+      "Type": "Pass",
+      "Parameters": {"count.$":"States.MathAdd($.servicePoll.count, 1)"},
+      "ResultPath": "$.servicePoll",
+      "Next": "Reconcile SQL service"
+    },
+    "Reconcile SQL service": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${service_recovery_arn}",
+        "Payload": {
+          "operation": "reconcileSqlService",
+          "event.$": "$.event",
+          "diagnosis.$": "$.assessment.value",
+          "ec2Recovery.$": "$.instanceRecovery.value",
+          "executionId.$": "$$.Execution.Id"
+        }
+      },
+      "TimeoutSeconds": 42,
+      "ResultSelector": {"value.$":"$.Payload"},
+      "ResultPath": "$.recovery",
+      "Next": "Check SQL service outcome",
+      "Catch": [{"ErrorEquals":["States.ALL"],"ResultPath":null,"Next":"Check service reconciliation budget"}]
+    },
+    "Close recovered SQL service": {
+      "Type": "Pass",
+      "Parameters": {
+        "status": "recovered",
+        "reason": "service-and-strict-sql-verified",
+        "notify": true,
+        "handoff": "startSqlService",
+        "notificationState": "pending"
+      },
+      "ResultPath": "$.terminal",
+      "Next": "Persist incident outcome"
+    },
+    "Escalate SQL service recovery": {
+      "Type": "Pass",
+      "Parameters": {
+        "status": "recoveryBlocked",
+        "reason": "service-recovery-blocked-or-unverified",
+        "notify": true,
+        "handoff": "startSqlService",
+        "notificationState": "pending"
+      },
+      "ResultPath": "$.terminal",
+      "Next": "Persist incident outcome"
+    },
+    "Record failed SQL service recovery": {
+      "Type":"Pass",
+      "Parameters":{"status":"recoveryFailed","reason":"service-effect-not-applied","notify":true,
+                    "handoff":"startSqlService","notificationState":"pending"},
+      "ResultPath":"$.terminal","Next":"Persist incident outcome"
+    },
+    "Record unresolved SQL service effect": {
+      "Type": "Pass",
+      "Parameters": {
+        "status": "recoveryIncomplete",
+        "reason": "service-effect-could-not-be-reconciled",
+        "notify": true,
+        "handoff": "startSqlService",
+        "notificationState": "pending"
+      },
+      "ResultPath": "$.terminal",
+      "Next": "Persist incident outcome"
+    },
+    "SQL service recovery disabled": {
+      "Type": "Pass",
+      "Parameters": {
+        "status": "recoveryDisabled",
+        "reason": "recovery-executor-disabled",
+        "notify": true,
+        "handoff": "startSqlService",
+        "notificationState": "pending"
+      },
+      "ResultPath": "$.terminal",
+      "Next": "Persist incident outcome"
+    },
+    "Check native observation enabled": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.ec2ObservationEnabled",
+          "BooleanEquals": true,
+          "Next": "Select native wait"
+        }
+      ],
+      "Default": "EC2 recovery disabled"
+    },
+    "Check guest reboot enabled": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.guestRebootEnabled",
+          "BooleanEquals": true,
+          "Next": "Select guest reboot"
+        }
+      ],
+      "Default": "EC2 recovery disabled"
+    },
+    "Select native wait": {
+      "Type": "Pass",
+      "Parameters": {
+        "mode": "native"
+      },
+      "ResultPath": "$.instancePath",
+      "Next": "Observe native EC2 recovery"
+    },
+    "Select guest reboot": {
+      "Type": "Pass",
+      "Parameters": {
+        "mode": "reboot"
+      },
+      "ResultPath": "$.instancePath",
+      "Next": "Dispatch guest reboot"
+    },
+    "Observe native EC2 recovery": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${service_recovery_arn}",
+        "Payload": {
+          "operation": "waitForNativeEc2",
+          "event.$": "$.event",
+          "diagnosis.$": "$.assessment.value",
+          "executionId.$": "$$.Execution.Id"
+        }
+      },
+      "TimeoutSeconds": 42,
+      "ResultSelector": {
+        "value.$": "$.Payload"
+      },
+      "ResultPath": "$.instanceRecovery",
+      "Next": "Check instance recovery result",
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": null,
+          "Next": "Check native wait budget"
+        }
+      ]
+    },
+    "Dispatch guest reboot": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${service_recovery_arn}",
+        "Payload": {
+          "operation": "rebootSqlGuest",
+          "event.$": "$.event",
+          "diagnosis.$": "$.assessment.value",
+          "executionId.$": "$$.Execution.Id"
+        }
+      },
+      "TimeoutSeconds": 42,
+      "ResultSelector": {
+        "value.$": "$.Payload"
+      },
+      "ResultPath": "$.instanceRecovery",
+      "Next": "Check instance recovery result",
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": null,
+          "Next": "Check guest reconciliation budget"
+        }
+      ]
+    },
+    "Read guest reboot result": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${service_recovery_arn}",
+        "Payload": {
+          "operation": "reconcileSqlGuest",
+          "event.$": "$.event",
+          "diagnosis.$": "$.assessment.value",
+          "executionId.$": "$$.Execution.Id"
+        }
+      },
+      "TimeoutSeconds": 42,
+      "ResultSelector": {
+        "value.$": "$.Payload"
+      },
+      "ResultPath": "$.instanceRecovery",
+      "Next": "Check instance recovery result",
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": null,
+          "Next": "Check guest reconciliation budget"
+        }
+      ]
+    },
+    "Check instance recovery result": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "And": [
+            {
+              "Variable": "$.instanceRecovery.value.schema",
+              "IsPresent": true
+            },
+            {
+              "Variable": "$.instanceRecovery.value.schema",
+              "StringEquals": "sql-instance-recovery.v1"
+            },
+            {
+              "Variable": "$.instanceRecovery.value.incidentId",
+              "IsPresent": true
+            },
+            {
+              "Variable": "$.instanceRecovery.value.incidentId",
+              "StringEqualsPath": "$.incidentId"
+            },
+            {
+              "Variable": "$.instanceRecovery.value.status",
+              "IsString": true
+            }
+          ],
+          "Next": "Route instance recovery result"
+        }
+      ],
+      "Default": "Route instance recovery wait"
+    },
+    "Route instance recovery result": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.instanceRecovery.value.status",
+          "StringEquals": "recovered",
+          "Next": "Close recovered instance"
+        },
+        {
+          "Variable": "$.instanceRecovery.value.status",
+          "StringEquals": "alreadyHealthy",
+          "Next": "Close transient incident"
+        },
+        {
+          "Variable": "$.instanceRecovery.value.status",
+          "StringEquals": "sqlStopped",
+          "Next": "Check SQL service recovery enabled"
+        },
+        {
+          "Variable": "$.instanceRecovery.value.status",
+          "StringEquals": "waitingNative",
+          "Next": "Route instance recovery wait"
+        },
+        {
+          "Variable": "$.instanceRecovery.value.status",
+          "StringEquals": "pendingReboot",
+          "Next": "Route instance recovery wait"
+        }
+      ],
+      "Default": "Escalate instance recovery"
+    },
+    "Route instance recovery wait": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.instancePath.mode",
+          "StringEquals": "native",
+          "Next": "Check native wait budget"
+        }
+      ],
+      "Default": "Check guest reconciliation budget"
+    },
+    "Check native wait budget": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.instancePoll.count",
+          "NumericLessThan": 10,
+          "Next": "Wait for AWS recovery"
+        }
+      ],
+      "Default": "Record native wait timeout"
+    },
+    "Wait for AWS recovery": {
+      "Type": "Wait",
+      "Seconds": 60,
+      "Next": "Count native observation"
+    },
+    "Count native observation": {
+      "Type": "Pass",
+      "Parameters": {
+        "count.$": "States.MathAdd($.instancePoll.count, 1)"
+      },
+      "ResultPath": "$.instancePoll",
+      "Next": "Observe native EC2 recovery"
+    },
+    "Check guest reconciliation budget": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.instancePoll.count",
+          "NumericLessThan": 8,
+          "Next": "Wait for new boot"
+        }
+      ],
+      "Default": "Record unresolved guest reboot"
+    },
+    "Wait for new boot": {
+      "Type": "Wait",
+      "Seconds": 30,
+      "Next": "Count guest reconciliation"
+    },
+    "Count guest reconciliation": {
+      "Type": "Pass",
+      "Parameters": {
+        "count.$": "States.MathAdd($.instancePoll.count, 1)"
+      },
+      "ResultPath": "$.instancePoll",
+      "Next": "Read guest reboot result"
+    },
+    "Close recovered instance": {
+      "Type": "Pass",
+      "Parameters": {
+        "status": "recovered",
+        "reason": "same-instance-storage-and-sql-verified",
+        "notify": true,
+        "handoff": "recoverExistingInstance",
+        "notificationState": "pending"
+      },
+      "ResultPath": "$.terminal",
+      "Next": "Persist incident outcome"
+    },
+    "Escalate instance recovery": {
+      "Type": "Pass",
+      "Parameters": {
+        "status": "recoveryBlocked",
+        "reason": "instance-recovery-blocked-or-unverified",
+        "notify": true,
+        "handoff": "recoverExistingInstance",
+        "notificationState": "pending"
+      },
+      "ResultPath": "$.terminal",
+      "Next": "Persist incident outcome"
+    },
+    "Record native wait timeout": {
+      "Type": "Pass",
+      "Parameters": {
+        "status": "recoveryIncomplete",
+        "reason": "native-recovery-wait-expired",
+        "notify": true,
+        "handoff": "recoverExistingInstance",
+        "notificationState": "pending"
+      },
+      "ResultPath": "$.terminal",
+      "Next": "Persist incident outcome"
+    },
+    "Record unresolved guest reboot": {
+      "Type": "Pass",
+      "Parameters": {
+        "status": "recoveryIncomplete",
+        "reason": "guest-reboot-could-not-be-reconciled",
+        "notify": true,
+        "handoff": "recoverExistingInstance",
+        "notificationState": "pending"
+      },
+      "ResultPath": "$.terminal",
+      "Next": "Persist incident outcome"
+    },
+    "EC2 recovery disabled": {
+      "Type": "Pass",
+      "Parameters": {
+        "status": "recoveryDisabled",
+        "reason": "recovery-executor-disabled",
+        "notify": true,
+        "handoff": "recoverExistingInstance",
+        "notificationState": "pending"
+      },
+      "ResultPath": "$.terminal",
+      "Next": "Persist incident outcome"
+    },
+    "Check replacement enabled": {
+      "Type": "Choice",
+      "Choices": [
+        {"Variable":"$.replacementEnabled","BooleanEquals":true,"Next":"Reserve SQL replacement"},
+        {"Variable":"$.assessment.value.strategy","StringEquals":"evaluateReplacement","Next":"Same-AZ replacement disabled"}
+      ],
+      "Default": "Cross-AZ replacement disabled"
+    },
+    "Same-AZ replacement disabled": {
+      "Type":"Pass",
+      "Parameters":{"status":"recoveryDisabled","reason":"replacement-evaluation-disabled","notify":true,
+        "handoff":"evaluateSameAzReplacement","notificationState":"pending"},
+      "ResultPath":"$.terminal",
+      "Next":"Persist incident outcome"
+    },
+    "Cross-AZ replacement disabled": {
+      "Type": "Pass",
+      "Parameters": {
+        "status": "recoveryDisabled",
+        "reason": "replacement-evaluation-disabled",
+        "notify": true,
+        "handoff": "evaluateCrossAzReplacement",
+        "notificationState": "pending"
+      },
+      "ResultPath": "$.terminal",
+      "Next": "Persist incident outcome"
+    },
+    "Reserve SQL replacement": {
+      "Type":"Task",
+      "Resource":"arn:aws:states:::lambda:invoke",
+      "Parameters":{"FunctionName":"${service_recovery_arn}","Payload":{"operation":"openReplacement",
+        "event.$":"$.event","diagnosis.$":"$.assessment.value","executionId.$":"$$.Execution.Id"}},
+      "ResultSelector":{"value.$":"$.Payload"},
+      "ResultPath":"$.replacement",
+      "TimeoutSeconds":42,
+      "Retry":[{"ErrorEquals":["States.Timeout","Lambda.ServiceException","Lambda.SdkClientException"],
+        "IntervalSeconds":2,"MaxAttempts":1}],
+      "Catch":[{"ErrorEquals":["States.ALL"],"ResultPath":null,"Next":"Replacement result uncertain"}],
+      "Next":"Check replacement reservation"
+    },
+    "Check replacement reservation": {
+      "Type":"Choice",
+      "Choices":[
+        {"And":[{"Variable":"$.replacement.value.schema","StringEquals":"sql-replacement.v1"},
+          {"Variable":"$.replacement.value.incidentId","StringEqualsPath":"$.incidentId"},
+          {"Variable":"$.replacement.value.status","StringEquals":"READY"}],"Next":"Prepare isolated SQL instance"},
+        {"Variable":"$.replacement.value.status","StringEquals":"BLOCKED","Next":"Replacement blocked"}
+      ],
+      "Default":"Replacement result uncertain"
+    },
+    "Prepare isolated SQL instance": {
+      "Type":"Pass",
+      "Result":{"operation":"prepare_sql_instance","command":"START","waits":0},
+      "ResultPath":"$.replacementWork",
+      "Next":"Run replacement operation"
+    },
+    "Prepare candidate data volume": {
+      "Type":"Pass",
+      "Parameters":{"operation":"prepare_recovery_volume","command":"START","waits.$":"$.replacementWork.waits"},
+      "ResultPath":"$.replacementWork",
+      "Next":"Run replacement operation"
+    },
+    "Provision candidate TLS": {
+      "Type":"Pass",
+      "Parameters":{"operation":"provision_sql_tls","command":"START","waits.$":"$.replacementWork.waits"},
+      "ResultPath":"$.replacementWork",
+      "Next":"Run replacement operation"
+    },
+    "Verify recovered candidate database": {
+      "Type":"Pass",
+      "Parameters":{"operation":"recover_database","command":"START","waits.$":"$.replacementWork.waits"},
+      "ResultPath":"$.replacementWork",
+      "Next":"Run replacement operation"
+    },
+    "Run replacement operation": {
+      "Type":"Task",
+      "Resource":"arn:aws:states:::lambda:invoke",
+      "Parameters":{"FunctionName":"${service_recovery_arn}","Payload":{"operation":"runReplacement",
+        "event.$":"$.event","diagnosis.$":"$.assessment.value","executionId.$":"$$.Execution.Id",
+        "adapterOperation.$":"$.replacementWork.operation","command.$":"$.replacementWork.command"}},
+      "ResultSelector":{"value.$":"$.Payload"},
+      "ResultPath":"$.replacement",
+      "TimeoutSeconds":42,
+      "Catch":[{"ErrorEquals":["States.ALL"],"ResultPath":null,"Next":"Set replacement poll"}],
+      "Next":"Route replacement outcome"
+    },
+    "Route replacement outcome": {
+      "Type":"Choice",
+      "Choices":[
+        {"Not":{"And":[{"Variable":"$.replacement.value.schema","StringEquals":"sql-replacement.v1"},
+          {"Variable":"$.replacement.value.incidentId","StringEqualsPath":"$.incidentId"},
+          {"Variable":"$.replacement.value.status","IsString":true},
+          {"Variable":"$.replacement.value.code","IsString":true}]},"Next":"Set replacement poll"},
+        {"Variable":"$.replacement.value.status","StringEquals":"BLOCKED","Next":"Replacement blocked"},
+        {"Variable":"$.replacement.value.status","StringEquals":"FAILED","Next":"Replacement failed"},
+        {"And":[{"Variable":"$.replacement.value.status","StringEquals":"CANDIDATE_READY"},
+          {"Variable":"$.replacementWork.operation","StringEquals":"recover_database"},
+          {"Variable":"$.replacement.value.continuation","IsPresent":true}],"Next":"Check promotion enabled"},
+        {"And":[{"Variable":"$.replacement.value.status","StringEquals":"SUCCEEDED"},
+          {"Variable":"$.replacementWork.operation","StringEquals":"prepare_sql_instance"},
+          {"Variable":"$.replacement.value.operation","StringEqualsPath":"$.replacementWork.operation"}],
+          "Next":"Prepare candidate data volume"},
+        {"And":[{"Variable":"$.replacement.value.status","StringEquals":"SUCCEEDED"},
+          {"Variable":"$.replacementWork.operation","StringEquals":"prepare_recovery_volume"},
+          {"Variable":"$.replacement.value.operation","StringEqualsPath":"$.replacementWork.operation"}],
+          "Next":"Provision candidate TLS"},
+        {"And":[{"Variable":"$.replacement.value.status","StringEquals":"SUCCEEDED"},
+          {"Variable":"$.replacementWork.operation","StringEquals":"provision_sql_tls"},
+          {"Variable":"$.replacement.value.operation","StringEqualsPath":"$.replacementWork.operation"}],
+          "Next":"Verify recovered candidate database"},
+        {"Variable":"$.replacement.value.code","StringEquals":"REPLACEMENT_READBACK_DEADLINE","Next":"Replacement result uncertain"},
+        {"And":[{"Variable":"$.replacement.value.nextCommand","IsPresent":true},
+          {"Variable":"$.replacement.value.nextCommand","StringEquals":"START"},
+          {"Variable":"$.replacement.value.operation","StringEqualsPath":"$.replacementWork.operation"}],
+          "Next":"Set replacement start"}
+      ],
+      "Default":"Set replacement poll"
+    },
+    "Set replacement poll": {
+      "Type":"Pass",
+      "Parameters":{"operation.$":"$.replacementWork.operation","command":"POLL",
+        "waits.$":"States.MathAdd($.replacementWork.waits, 1)"},
+      "ResultPath":"$.replacementWork",
+      "Next":"Check replacement wait limit"
+    },
+    "Set replacement start": {
+      "Type":"Pass",
+      "Parameters":{"operation.$":"$.replacementWork.operation","command":"START",
+        "waits.$":"States.MathAdd($.replacementWork.waits, 1)"},
+      "ResultPath":"$.replacementWork",
+      "Next":"Check replacement wait limit"
+    },
+    "Check replacement wait limit": {
+      "Type":"Choice",
+      "Choices":[{"Variable":"$.replacementWork.waits","NumericLessThanEquals":36,"Next":"Wait for technical readback"}],
+      "Default":"Replacement result uncertain"
+    },
+    "Wait for technical readback": {
+      "Type":"Wait",
+      "Seconds":15,
+      "Next":"Run replacement operation"
+    },
+    "Replacement blocked": {
+      "Type":"Pass",
+      "Parameters":{"status":"replacementBlocked","reason.$":"$.replacement.value.code","notify":true,
+        "handoff":"reviewReplacement","notificationState":"pending"},
+      "ResultPath":"$.terminal",
+      "Next":"Persist incident outcome"
+    },
+    "Replacement failed": {
+      "Type":"Pass",
+      "Parameters":{"status":"replacementFailed","reason.$":"$.replacement.value.code","notify":true,
+        "handoff":"reviewReplacement","notificationState":"pending"},
+      "ResultPath":"$.terminal",
+      "Next":"Persist incident outcome"
+    },
+    "Replacement result uncertain": {
+      "Type":"Pass",
+      "Parameters":{"status":"replacementIncomplete","reason":"replacement-readback-unconfirmed","notify":true,
+        "handoff":"reconcileReplacement","notificationState":"pending"},
+      "ResultPath":"$.terminal",
+      "Next":"Persist incident outcome"
+    },
+    "Candidate awaits promotion": {
+      "Type":"Pass",
+      "Parameters":{"status":"candidateAwaitingPromotion","reason":"isolated-candidate-database-verified","notify":true,
+        "handoff":"promoteVerifiedCandidate","notificationState":"pending"},
+      "ResultPath":"$.terminal",
+      "Next":"Persist incident outcome"
+    },
+    "Check promotion enabled": {
+      "Type":"Choice",
+      "Choices":[{"Variable":"$.promotionEnabled","BooleanEquals":true,"Next":"Initialize writer promotion"}],
+      "Default":"Candidate awaits promotion"
+    },
+    "Initialize writer promotion": {
+      "Type":"Pass",
+      "Result":{"command":"START","waits":0},
+      "ResultPath":"$.promotionWork",
+      "Next":"Continue writer promotion"
+    },
+    "Continue writer promotion": {
+      "Type":"Task",
+      "Resource":"arn:aws:states:::lambda:invoke",
+      "Parameters":{"FunctionName":"${service_recovery_arn}","Payload":{"operation":"runPromotion",
+        "event.$":"$.event","diagnosis.$":"$.assessment.value","executionId.$":"$$.Execution.Id",
+        "command.$":"$.promotionWork.command"}},
+      "ResultSelector":{"value.$":"$.Payload"},
+      "ResultPath":"$.promotion",
+      "TimeoutSeconds":42,
+      "Catch":[{"ErrorEquals":["States.ALL"],"ResultPath":null,"Next":"Poll writer promotion"}],
+      "Next":"Route promotion outcome"
+    },
+    "Route promotion outcome": {
+      "Type":"Choice",
+      "Choices":[
+        {"Not":{"And":[{"Variable":"$.promotion.value.schema","StringEquals":"sql-replacement.v1"},
+          {"Variable":"$.promotion.value.incidentId","StringEqualsPath":"$.incidentId"},
+          {"Variable":"$.promotion.value.status","IsString":true},
+          {"Variable":"$.promotion.value.code","IsString":true}]},"Next":"Poll writer promotion"},
+        {"And":[{"Variable":"$.promotion.value.status","StringEquals":"PROMOTED"},
+          {"Variable":"$.promotion.value.receipt","IsPresent":true}],"Next":"Record verified writer promotion"},
+        {"Or":[{"Variable":"$.promotion.value.status","StringEquals":"BLOCKED"},
+          {"Variable":"$.promotion.value.status","StringEquals":"FAILED"}],"Next":"Promotion blocked"},
+        {"And":[{"Variable":"$.promotion.value.nextCommand","IsPresent":true},
+          {"Variable":"$.promotion.value.nextCommand","StringEquals":"START"}],"Next":"Advance writer promotion"}
+      ],
+      "Default":"Poll writer promotion"
+    },
+    "Advance writer promotion": {
+      "Type":"Pass",
+      "Parameters":{"command":"START","waits.$":"States.MathAdd($.promotionWork.waits, 1)"},
+      "ResultPath":"$.promotionWork",
+      "Next":"Check promotion wait limit"
+    },
+    "Poll writer promotion": {
+      "Type":"Pass",
+      "Parameters":{"command":"POLL","waits.$":"States.MathAdd($.promotionWork.waits, 1)"},
+      "ResultPath":"$.promotionWork",
+      "Next":"Check promotion wait limit"
+    },
+    "Check promotion wait limit": {
+      "Type":"Choice",
+      "Choices":[{"Variable":"$.promotionWork.waits","NumericLessThanEquals":60,"Next":"Wait for promotion readback"}],
+      "Default":"Promotion result uncertain"
+    },
+    "Wait for promotion readback": {
+      "Type":"Wait",
+      "Seconds":12,
+      "Next":"Continue writer promotion"
+    },
+    "Record verified writer promotion": {
+      "Type":"Pass",
+      "Parameters":{"status":"recovered","reason":"writer-promotion-functionally-verified","notify":true,
+        "handoff":"verifyPromotionComplete","notificationState":"pending"},
+      "ResultPath":"$.terminal",
+      "Next":"Persist incident outcome"
+    },
+    "Promotion blocked": {
+      "Type":"Pass",
+      "Parameters":{"status":"promotionBlocked","reason.$":"$.promotion.value.code","notify":true,
+        "handoff":"reconcilePromotion","notificationState":"pending"},
+      "ResultPath":"$.terminal",
+      "Next":"Persist incident outcome"
+    },
+    "Promotion result uncertain": {
+      "Type":"Pass",
+      "Parameters":{"status":"promotionIncomplete","reason":"promotion-readback-unconfirmed","notify":true,
+        "handoff":"reconcilePromotion","notificationState":"pending"},
+      "ResultPath":"$.terminal",
+      "Next":"Persist incident outcome"
+    },
+    "Persist incident outcome": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::dynamodb:updateItem",
+      "Parameters": {
+        "TableName": "${table_name}",
+        "Key": {"writer_key":{"S.$":"$.journalKey"}},
+        "UpdateExpression": "SET incident_status = :status, completed_at = :at, diagnosis = :diagnosis, recovery = :recovery, instance_recovery = :instance_recovery, replacement = :replacement, promotion = :promotion, outcome = :outcome, notification_state = :notification",
+        "ConditionExpression": "execution_id = :owner AND incident_status = :running",
+        "ExpressionAttributeValues": {
+          ":owner": {"S.$":"$$.Execution.Id"},
+          ":running": {"S":"inProgress"},
+          ":status": {"S.$":"$.terminal.status"},
+          ":at": {"S.$":"$$.State.EnteredTime"},
+          ":diagnosis": {"S.$":"States.JsonToString($.assessment.value)"},
+          ":recovery": {"S.$":"States.JsonToString($.recovery.value)"},
+          ":instance_recovery": {"S.$":"States.JsonToString($.instanceRecovery.value)"},
+          ":replacement": {"S.$":"States.JsonToString($.replacement.value)"},
+          ":promotion": {"S.$":"States.JsonToString($.promotion.value)"},
+          ":outcome": {"S.$":"States.JsonToString($.terminal)"},
+          ":notification": {"S.$":"$.terminal.notificationState"}
+        }
+      },
+      "TimeoutSeconds": 6,
+      "Next": "Check notification needed",
+      "ResultPath": null,
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "States.Timeout",
+            "DynamoDB.InternalServerError",
+            "DynamoDB.ProvisionedThroughputExceededException",
+            "DynamoDB.RequestLimitExceeded"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 1,
+          "BackoffRate": 1
+        }
+      ],
+      "Catch": [{"ErrorEquals":["States.ALL"],"ResultPath":null,"Next":"Read incident outcome"}]
+    },
+    "Read incident outcome": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::dynamodb:getItem",
+      "Parameters": {"TableName":"${table_name}","Key":{"writer_key":{"S.$":"$.journalKey"}},"ConsistentRead":true},
+      "TimeoutSeconds": 6,
+      "Next": "Confirm persisted outcome",
+      "ResultPath": "$.receipt",
+      "Retry": [{"ErrorEquals":["States.ALL"],"IntervalSeconds":2,"MaxAttempts":1,"BackoffRate":1}],
+      "Catch": [{"ErrorEquals":["States.ALL"],"ResultPath":null,"Next":"Journal unavailable"}]
+    },
+    "Confirm persisted outcome": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "And": [
+            {
+              "And": [
+                {"Variable":"$.receipt.Item.execution_id.S","IsPresent":true},
+                {"Variable":"$.receipt.Item.execution_id.S","StringEqualsPath":"$$.Execution.Id"}
+              ]
+            },
+            {
+              "And": [
+                {"Variable":"$.receipt.Item.incident_status.S","IsPresent":true},
+                {"Variable":"$.receipt.Item.incident_status.S","StringEqualsPath":"$.terminal.status"}
+              ]
+            }
+          ],
+          "Next": "Check notification needed"
+        }
+      ],
+      "Default": "Journal unavailable"
+    },
+    "Check notification needed": {
+      "Type": "Choice",
+      "Choices": [{"Variable":"$.terminal.notify","BooleanEquals":true,"Next":"Reserve incident notification"}],
+      "Default": "Return incident outcome"
+    },
+    "Reserve incident notification": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::dynamodb:updateItem",
+      "Parameters": {
+        "TableName": "${table_name}",
+        "Key": {"writer_key":{"S.$":"$.journalKey"}},
+        "UpdateExpression": "SET notification_state = :reserved",
+        "ConditionExpression": "execution_id = :owner AND incident_status = :status AND notification_state = :pending",
+        "ExpressionAttributeValues": {
+          ":owner": {"S.$":"$$.Execution.Id"},
+          ":status": {"S.$":"$.terminal.status"},
+          ":pending": {"S":"pending"},
+          ":reserved": {"S":"reserved"}
+        }
+      },
+      "TimeoutSeconds": 6,
+      "Next": "Notify operator",
+      "ResultPath": null,
+      "Catch": [{"ErrorEquals":["States.ALL"],"ResultPath":null,"Next":"Notification uncertain"}]
+    },
+    "Notify operator": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::sns:publish",
+      "Parameters": {
+        "TopicArn": "${alerts_topic_arn}",
+        "Subject": "DEV SQL incident outcome",
+        "Message.$": "States.Format('DEV SQL incident {}: {} ({}). Disposition: {}. Execution: {}. See the journal for the diagnosis.', $.incidentId, $.terminal.status, $.terminal.reason, $.terminal.handoff, $$.Execution.Id)"
+      },
+      "TimeoutSeconds": 6,
+      "Next": "Record notification acceptance",
+      "ResultPath": null,
+      "Catch": [{"ErrorEquals":["States.ALL"],"ResultPath":null,"Next":"Record uncertain notification"}]
+    },
+    "Record notification acceptance": {
+      "Type": "Pass",
+      "Parameters": {"status":"accepted"},
+      "ResultPath": "$.notification",
+      "Next": "Persist notification result"
+    },
+    "Record uncertain notification": {
+      "Type": "Pass",
+      "Parameters": {"status":"unknown"},
+      "ResultPath": "$.notification",
+      "Next": "Persist notification result"
+    },
+    "Persist notification result": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::dynamodb:updateItem",
+      "Parameters": {
+        "TableName": "${table_name}",
+        "Key": {"writer_key":{"S.$":"$.journalKey"}},
+        "UpdateExpression": "SET notification_state = :result",
+        "ConditionExpression": "execution_id = :owner AND notification_state IN (:reserved, :result)",
+        "ExpressionAttributeValues": {
+          ":owner": {"S.$":"$$.Execution.Id"},
+          ":reserved": {"S":"reserved"},
+          ":result": {"S.$":"$.notification.status"}
+        }
+      },
+      "TimeoutSeconds": 6,
+      "Next": "Check notification result",
+      "ResultPath": null,
+      "Retry": [{"ErrorEquals":["States.ALL"],"IntervalSeconds":2,"MaxAttempts":1,"BackoffRate":1}],
+      "Catch": [{"ErrorEquals":["States.ALL"],"ResultPath":null,"Next":"Notification uncertain"}]
+    },
+    "Check notification result": {
+      "Type": "Choice",
+      "Choices": [{"Variable":"$.notification.status","StringEquals":"accepted","Next":"Return incident outcome"}],
+      "Default": "Notification uncertain"
+    },
+    "Return incident outcome": {
+      "Type": "Pass",
+      "Parameters": {"incidentId.$":"$.incidentId","outcome.$":"$.terminal","executionId.$":"$$.Execution.Id"},
+      "End": true
+    },
+    "Journal unavailable": {
+      "Type": "Fail",
+      "Error": "IncidentJournalUnconfirmed",
+      "Cause": "The SQL incident journal operation could not be confirmed. Review the execution and journal."
+    },
+    "Notification uncertain": {
+      "Type": "Fail",
+      "Error": "IncidentNotificationUnconfirmed",
+      "Cause": "The notification could not be confirmed. Review its journal state before notifying again."
+    }
+  }
+}

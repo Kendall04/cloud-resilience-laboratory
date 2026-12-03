@@ -1,0 +1,556 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "ECS V2 · cómo decide la recuperación SQL",
+    "locale": "es",
+    "output": "docs/interactive/ecs-sql-recovery.html",
+    "visual_preset": "classic",
+    "legend": {
+      "entries": {
+        "backend": {
+          "label": "Backend"
+        },
+        "database": {
+          "label": "Base de datos"
+        },
+        "cloud": {
+          "label": "Nube"
+        },
+        "security": {
+          "label": "Seguridad"
+        },
+        "messagebus": {
+          "label": "Bus de mensajes"
+        },
+        "external": {
+          "label": "Externo"
+        }
+      }
+    },
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/Kendall04/terragrunt_demo.git",
+      "revision": "bd5d85de370c8a0ae77c3b4a769d3157c0af34bb",
+      "link_mode": "web"
+    }
+  },
+  "lanes": [
+    {
+      "id": "coordinator",
+      "label": "Detección y diagnóstico"
+    },
+    {
+      "id": "repair",
+      "label": "Reparar en el sitio"
+    },
+    {
+      "id": "replace",
+      "label": "Reemplazar el escritor"
+    },
+    {
+      "id": "copies",
+      "label": "Copias"
+    },
+    {
+      "id": "authority",
+      "label": "Autoridad del escritor"
+    },
+    {
+      "id": "exceptions",
+      "label": "Incertidumbre y continuación",
+      "variant": "exception"
+    }
+  ],
+  "phases": [
+    {
+      "id": "detect",
+      "label": "Detectar",
+      "fromCol": 0,
+      "toCol": 1
+    },
+    {
+      "id": "act",
+      "label": "Reparar o preparar",
+      "fromCol": 2,
+      "toCol": 3,
+      "variant": "emphasis"
+    },
+    {
+      "id": "promote",
+      "label": "Promover y verificar",
+      "fromCol": 4,
+      "toCol": 5,
+      "variant": "security"
+    }
+  ],
+  "groups": [
+    {
+      "id": "every-effect",
+      "label": "Envuelve cada efecto",
+      "lane": "authority",
+      "fromCol": 1,
+      "toCol": 3,
+      "variant": "security"
+    }
+  ],
+  "mainPath": [
+    "detector",
+    "diagnose",
+    "point",
+    "candidate",
+    "promote",
+    "verify",
+    "backups"
+  ],
+  "nodes": [
+    {
+      "id": "detector",
+      "lane": "coordinator",
+      "col": 0,
+      "type": "backend",
+      "label": "Detector cada minuto",
+      "sublabel": "dos fallos seguidos",
+      "tag": "CALIFICADO",
+      "sources": [
+        {
+          "path": "operations/sql-recovery/SqlIncidentDetector/Detection.cs",
+          "line": 86,
+          "end_line": 108
+        },
+        {
+          "path": "terraform/infra/security/sql-incident-detection.tf",
+          "line": 287,
+          "end_line": 294
+        },
+        {
+          "path": "operations/sql-recovery/SqlIncidentDetector/Function.cs",
+          "line": 123,
+          "end_line": 134
+        }
+      ]
+    },
+    {
+      "id": "diagnose",
+      "lane": "coordinator",
+      "col": 1,
+      "type": "messagebus",
+      "label": "Reclamar y diagnosticar",
+      "sublabel": "SQL · EC2 · SSM · EBS",
+      "tag": "CALIFICADO",
+      "sources": [
+        {
+          "path": "terraform/infra/security/sql-incident-coordinator.asl.json.tftpl",
+          "line": 197,
+          "end_line": 212
+        },
+        {
+          "path": "terraform/infra/security/sql-incident-coordinator.asl.json.tftpl",
+          "line": 587,
+          "end_line": 595
+        }
+      ]
+    },
+    {
+      "id": "resolved",
+      "lane": "coordinator",
+      "col": 3,
+      "type": "external",
+      "label": "Cerrado",
+      "sublabel": "sano o reparado",
+      "tag": "CALIFICADO",
+      "sources": [
+        {
+          "path": "terraform/infra/security/sql-incident-coordinator.asl.json.tftpl",
+          "line": 888,
+          "end_line": 899
+        }
+      ]
+    },
+    {
+      "id": "lease",
+      "lane": "authority",
+      "col": 1,
+      "type": "database",
+      "label": "Lease del incidente",
+      "sublabel": "versión fijada",
+      "tag": "CALIFICADO",
+      "sources": [
+        {
+          "path": "scripts/sql_recovery/authority.py",
+          "line": 270,
+          "end_line": 297
+        },
+        {
+          "path": "scripts/sql_recovery/authority.py",
+          "line": 323,
+          "end_line": 328
+        }
+      ]
+    },
+    {
+      "id": "permit",
+      "lane": "authority",
+      "col": 2,
+      "type": "security",
+      "label": "Permiso único",
+      "sublabel": "intención previa",
+      "tag": "CALIFICADO",
+      "sources": [
+        {
+          "path": "scripts/sql_recovery/authority.py",
+          "line": 426,
+          "end_line": 445
+        }
+      ]
+    },
+    {
+      "id": "receipt",
+      "lane": "authority",
+      "col": 3,
+      "type": "security",
+      "label": "Liquidar por recibo",
+      "sublabel": "UNKNOWN no es FAILED",
+      "tag": "CALIFICADO",
+      "sources": [
+        {
+          "path": "scripts/sql_recovery/authority.py",
+          "line": 463,
+          "end_line": 480
+        }
+      ]
+    },
+    {
+      "id": "repair",
+      "lane": "repair",
+      "col": 2,
+      "type": "security",
+      "label": "Reparar el escritor",
+      "sublabel": "SQL · reinicio · EC2",
+      "tag": "CALIFICADO",
+      "sources": [
+        {
+          "path": "scripts/sql_recovery/service.py",
+          "line": 163,
+          "end_line": 194
+        },
+        {
+          "path": "scripts/sql_recovery/instance.py",
+          "line": 75,
+          "end_line": 112
+        },
+        {
+          "path": "scripts/sql_recovery/instance.py",
+          "line": 45,
+          "end_line": 73
+        }
+      ]
+    },
+    {
+      "id": "candidate",
+      "lane": "replace",
+      "col": 3,
+      "type": "cloud",
+      "label": "Candidato aislado",
+      "sublabel": "TLS KMS · CHECKDB",
+      "tag": "CALIFICADO",
+      "sources": [
+        {
+          "path": "scripts/sql_recovery/replacement.py",
+          "line": 49,
+          "end_line": 68
+        },
+        {
+          "path": "operations/sql-backup/recovery/tls_steps.py",
+          "line": 104,
+          "end_line": 144
+        },
+        {
+          "path": "operations/sql-backup/image/bootstrap.py",
+          "line": 666,
+          "end_line": 705
+        }
+      ]
+    },
+    {
+      "id": "point",
+      "lane": "replace",
+      "col": 2,
+      "type": "database",
+      "label": "Elegir punto",
+      "sublabel": "disco · snapshot · S3",
+      "tag": "CALIFICADO",
+      "sources": [
+        {
+          "path": "scripts/sql_recovery/replacement_sources.py",
+          "line": 138,
+          "end_line": 177
+        }
+      ]
+    },
+    {
+      "id": "backups",
+      "lane": "copies",
+      "col": 5,
+      "type": "database",
+      "label": "Primer backup",
+      "sublabel": "productor activo",
+      "tag": "CALIFICADO",
+      "sources": [
+        {
+          "path": "scripts/sql_recovery/promotion_storage.py",
+          "line": 159,
+          "end_line": 185
+        },
+        {
+          "path": "operations/sql-backup/recovery/backup_steps.py",
+          "line": 51,
+          "end_line": 77
+        },
+        {
+          "path": "scripts/sql_recovery/authority.py",
+          "line": 394,
+          "end_line": 400
+        }
+      ]
+    },
+    {
+      "id": "promote",
+      "lane": "replace",
+      "col": 4,
+      "type": "security",
+      "label": "Fence y promoción",
+      "sublabel": "DNS · generación",
+      "tag": "CALIFICADO",
+      "sources": [
+        {
+          "path": "scripts/sql_recovery/promotion.py",
+          "line": 183,
+          "end_line": 216
+        },
+        {
+          "path": "scripts/sql_recovery/promotion.py",
+          "line": 245,
+          "end_line": 264
+        }
+      ]
+    },
+    {
+      "id": "verify",
+      "lane": "replace",
+      "col": 5,
+      "type": "backend",
+      "label": "Verificar ECS y API",
+      "sublabel": "rollback sintético",
+      "tag": "CALIFICADO",
+      "sources": [
+        {
+          "path": "scripts/sql_recovery/promotion.py",
+          "line": 266,
+          "end_line": 277
+        }
+      ]
+    },
+    {
+      "id": "hold",
+      "lane": "exceptions",
+      "col": 3,
+      "type": "security",
+      "label": "Retener y leer",
+      "sublabel": "sin otro intento",
+      "tag": "CALIFICADO",
+      "sources": [
+        {
+          "path": "scripts/sql_recovery/replacement.py",
+          "line": 404,
+          "end_line": 443
+        }
+      ]
+    },
+    {
+      "id": "notice",
+      "lane": "exceptions",
+      "col": 4,
+      "type": "messagebus",
+      "label": "Aviso de revisión",
+      "sublabel": "cada 30 min",
+      "tag": "CALIFICADO",
+      "sources": [
+        {
+          "path": "scripts/sql_recovery/monitor.py",
+          "line": 120,
+          "end_line": 159
+        }
+      ]
+    },
+    {
+      "id": "continue",
+      "lane": "exceptions",
+      "col": 5,
+      "type": "external",
+      "label": "Continuar o descartar",
+      "sublabel": "mismo token · solo el candidato",
+      "tag": "CALIFICADO",
+      "sources": [
+        {
+          "path": "scripts/sql_recovery/continuation.py",
+          "line": 107,
+          "end_line": 146
+        },
+        {
+          "path": "scripts/sql_recovery/lifecycle.py",
+          "line": 179,
+          "end_line": 206
+        },
+        {
+          "path": "scripts/sql_recovery/lifecycle_aws.py",
+          "line": 171,
+          "end_line": 186
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "id": "detector-diagnose",
+      "from": "detector",
+      "to": "diagnose",
+      "label": "incidente",
+      "variant": "default",
+      "role": "main"
+    },
+    {
+      "id": "diagnose-resolved",
+      "from": "diagnose",
+      "to": "resolved",
+      "label": "sano",
+      "variant": "default",
+      "role": "branch"
+    },
+    {
+      "id": "diagnose-repair",
+      "from": "diagnose",
+      "to": "repair",
+      "label": "SQL o invitado",
+      "variant": "default",
+      "role": "branch"
+    },
+    {
+      "id": "repair-resolved",
+      "from": "repair",
+      "to": "resolved",
+      "label": "sonda sana",
+      "variant": "default",
+      "role": "branch"
+    },
+    {
+      "id": "diagnose-point",
+      "from": "diagnose",
+      "to": "point",
+      "label": "instancia o AZ afectada",
+      "variant": "default",
+      "role": "main"
+    },
+    {
+      "id": "point-candidate",
+      "from": "point",
+      "to": "candidate",
+      "label": "punto admisible",
+      "variant": "default",
+      "role": "main"
+    },
+    {
+      "id": "candidate-promote",
+      "from": "candidate",
+      "to": "promote",
+      "label": "checkpoint",
+      "variant": "security",
+      "role": "main"
+    },
+    {
+      "id": "promote-verify",
+      "from": "promote",
+      "to": "verify",
+      "label": "nueva generación",
+      "variant": "default",
+      "role": "main"
+    },
+    {
+      "id": "verify-backups",
+      "from": "verify",
+      "to": "backups",
+      "label": "tareas verificadas",
+      "variant": "default",
+      "role": "main"
+    },
+    {
+      "id": "diagnose-lease",
+      "from": "diagnose",
+      "to": "lease",
+      "label": "versión fijada",
+      "variant": "security",
+      "role": "async"
+    },
+    {
+      "id": "lease-permit",
+      "from": "lease",
+      "to": "permit",
+      "label": "cada efecto",
+      "variant": "security",
+      "role": "async"
+    },
+    {
+      "id": "permit-receipt",
+      "from": "permit",
+      "to": "receipt",
+      "label": "lectura",
+      "variant": "security",
+      "role": "async"
+    },
+    {
+      "id": "receipt-hold",
+      "from": "receipt",
+      "to": "hold",
+      "label": "sin recibo",
+      "variant": "security",
+      "role": "error"
+    },
+    {
+      "id": "hold-notice",
+      "from": "hold",
+      "to": "notice",
+      "label": "sin prueba",
+      "variant": "security",
+      "role": "error"
+    },
+    {
+      "id": "notice-continue",
+      "from": "notice",
+      "to": "continue",
+      "label": "operador",
+      "variant": "security",
+      "role": "error"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "slate",
+      "title": "Cómo decide",
+      "items": [
+        "El detector confirma dos fallos y publica un incidente; el coordinador lo reclama una sola vez y diagnostica SQL, EC2, SSM y EBS antes de actuar.",
+        "Casi siempre basta con reparar el escritor existente. Solo una instancia perdida o retirada, o una zona afectada, con un punto admisible abre un candidato aislado.",
+        "La promoción exige fence positivo del origen, DNS y verificación de cada tarea ECS. La reserva se libera al final, tras verificar el primer backup y volver a comprobar ECS."
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Seguridad ante incertidumbre",
+      "items": [
+        "Cada efecto remoto es un permiso único escrito antes de enviarlo y se liquida leyendo su recibo o comprobando que no se aplicó. UNKNOWN nunca se trata como FAILED.",
+        "Sin prueba no hay otro intento: el candidato queda retenido y la revisión de cada 30 minutos avisa al operador.",
+        "continueIncident retoma con el mismo token y los mismos recibos tras comprobar que la ejecución anterior terminó.",
+        "Un candidato que ya no puede promoverse se descarta aparte, a petición del operador: discardCandidate lo termina sin tocar el disco original y deja libre al escritor."
+      ]
+    }
+  ]
+}

@@ -1,0 +1,68 @@
+{
+  "packer": {
+    "required_version": "= 1.14.3",
+    "required_plugins": {
+      "amazon": {"source": "github.com/hashicorp/amazon", "version": "= 1.8.3"}
+    }
+  },
+  "variable": {
+    "region": {"type": "string"},
+    "subnet_id": {"type": "string"},
+    "operator_cidr": {"type": "string", "validation": {
+      "condition": "${can(cidrhost(var.operator_cidr, 0)) && can(regex(\"^[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+/32$\", var.operator_cidr))}",
+      "error_message": "Use the operator's IPv4 /32."
+    }},
+    "source_ami": {"type": "string"},
+    "ami_name": {"type": "string"},
+    "inputs_dir": {"type": "string"},
+    "lock_sha256": {"type": "string", "validation": {
+      "condition": "${can(regex(\"^[0-9a-f]{64}$\", var.lock_sha256))}",
+      "error_message": "Supply the lowercase SHA-256 of SHA256SUMS."
+    }}
+  },
+  "source": {
+    "amazon-ebs": {
+      "sql": {
+        "region": "${var.region}",
+        "subnet_id": "${var.subnet_id}",
+        "associate_public_ip_address": true,
+        "temporary_security_group_source_cidrs": ["${var.operator_cidr}"],
+        "source_ami": "${var.source_ami}",
+        "source_ami_filter": {
+          "owners": ["099720109477"],
+          "filters": {"name": "ubuntu/images/hvm-ssd*/ubuntu-jammy-22.04-amd64-server-*", "architecture": "x86_64", "state": "available"}
+        },
+        "instance_type": "t3.medium",
+        "ssh_username": "ubuntu",
+        "ssh_disable_agent_forwarding": true,
+        "ssh_clear_authorized_keys": true,
+        "ssh_timeout": "10m",
+        "imds_support": "v2.0",
+        "metadata_options": {"http_endpoint": "enabled", "http_tokens": "required", "http_put_response_hop_limit": 1},
+        "ami_name": "${var.ami_name}",
+        "launch_block_device_mappings": [{
+          "device_name": "/dev/sda1", "volume_size": 30, "volume_type": "gp3", "encrypted": true, "delete_on_termination": true
+        }],
+        "tags": {"BaseAmi": "${var.source_ami}", "SqlImageInputsSha256": "${var.lock_sha256}", "Purpose": "sql-recovery"},
+        "run_tags": {"Name": "temp-sql-image-builder"}
+      }
+    }
+  },
+  "build": {
+    "sources": ["source.amazon-ebs.sql"],
+    "provisioner": [
+      {"shell": {"inline": ["cloud-init status --wait", "mkdir -m 700 /tmp/sql-image-inputs"]}},
+      {"file": {"source": "${var.inputs_dir}/", "destination": "/tmp/sql-image-inputs/"}},
+      {"file": {"source": "${path.root}/lock_inputs.py", "destination": "/tmp/sql-image-inputs/lock_inputs.py"}},
+      {"file": {"source": "${path.root}/../package.py", "destination": "/tmp/sql-image-inputs/package.py"}},
+      {"file": {"source": "${path.root}/../sql_storage.py", "destination": "/tmp/sql-image-inputs/sql_storage.py"}},
+      {"file": {"source": "${path.root}/bootstrap.py", "destination": "/tmp/sql-image-inputs/bootstrap.py"}},
+      {"file": {"source": "${path.root}/tls_host.py", "destination": "/tmp/sql-image-inputs/tls_host.py"}},
+      {"shell": {
+        "script": "${path.root}/bake.sh",
+        "environment_vars": ["INPUTS_SHA256=${var.lock_sha256}", "BASE_AMI=${var.source_ami}"],
+        "execute_command": "chmod +x {{ .Path }}; sudo env {{ .Vars }} /bin/bash {{ .Path }}"
+      }}
+    ]
+  }
+}

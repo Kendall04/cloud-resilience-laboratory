@@ -1,0 +1,79 @@
+{
+  "schemaVersion": "2.2",
+  "description": "Mount, recover or initialize, apply the approved schema, activate the runtime login or start backups for an authorized DEV SQL data volume.",
+  "parameters": {
+    "Action": {
+      "type": "String",
+      "interpolationType": "ENV_VAR",
+      "allowedValues": [
+        "prepare-storage",
+        "recover-database",
+        "apply-schema",
+        "activate-runtime",
+        "start-backups",
+        "pause-backups",
+        "resume-backups"
+      ]
+    },
+    "BindingBase64": {
+      "type": "String",
+      "interpolationType": "ENV_VAR",
+      "allowedPattern": "^[A-Za-z0-9+/=]+$",
+      "maxChars": 4096
+    },
+    "ConfigBase64": {
+      "type": "String",
+      "interpolationType": "ENV_VAR",
+      "allowedPattern": "^(-|[A-Za-z0-9+/=]+)$",
+      "maxChars": 5464
+    },
+    "ProbeBase64": {
+      "type": "String",
+      "interpolationType": "ENV_VAR",
+      "allowedPattern": "^(-|[A-Za-z0-9+/=]+)$",
+      "maxChars": 1024
+    },
+    "DeadlineEpoch": {
+      "type": "String",
+      "interpolationType": "ENV_VAR",
+      "allowedPattern": "^[0-9]{10}$"
+    }
+  },
+  "mainSteps": [
+    {
+      "action": "aws:runShellScript",
+      "name": "bootstrapRecoveryVolume",
+      "precondition": {
+        "StringEquals": [
+          "platformType",
+          "Linux"
+        ]
+      },
+      "inputs": {
+        "timeoutSeconds": "1800",
+        "runCommand": [
+          "#!/bin/bash",
+          "set -euo pipefail",
+          "umask 077",
+          "test \"$(id -u)\" = 0",
+          ": \"${SSM_Action:?}\" \"${SSM_BindingBase64:?}\" \"${SSM_ConfigBase64:?}\" \"${SSM_ProbeBase64:?}\" \"${SSM_DeadlineEpoch:?}\"",
+          "case \"$SSM_Action\" in prepare-storage|recover-database|apply-schema|activate-runtime|start-backups|pause-backups|resume-backups) ;; *) exit 2 ;; esac",
+          "[[ \"$SSM_DeadlineEpoch\" =~ ^[0-9]{10}$ ]]",
+          "work=\"$(mktemp -d /run/sql-volume-recovery.XXXXXXXX)\"",
+          "trap 'rm -f -- \"$work/binding.json\" \"$work/config.json\" \"$work/probe.json\"; rmdir -- \"$work\"' EXIT",
+          "printf \"%s\" \"$SSM_BindingBase64\" | base64 --decode > \"$work/binding.json\"",
+          "if [[ \"$SSM_Action\" == prepare-storage || \"$SSM_Action\" == recover-database ]]; then /usr/bin/python3 -I -B -c 'import json,sys; s=json.load(open(sys.argv[1]))[\"source\"]; sys.exit(not (s in ({\"kind\": \"ORIGINAL_VOLUME\"}, {\"kind\": \"EBS_SNAPSHOT\"}) or (isinstance(s, dict) and s.get(\"kind\") == \"S3_BACKUP\" and set(s) == {\"kind\", \"operationId\", \"createResult\", \"manifestKey\", \"manifestVersion\"}) or (isinstance(s, dict) and s.get(\"kind\") == \"EMPTY_DATABASE\" and set(s) == {\"kind\", \"operationId\", \"createResult\"})))' \"$work/binding.json\"; fi",
+          "args=( \"$SSM_Action\" --binding \"$work/binding.json\" --deadline-unix \"$SSM_DeadlineEpoch\" )",
+          "if [[ \"$SSM_Action\" == recover-database ]]; then",
+          "  printf \"%s\" \"$SSM_ConfigBase64\" | base64 --decode > \"$work/config.json\"",
+          "  printf \"%s\" \"$SSM_ProbeBase64\" | base64 --decode > \"$work/probe.json\"",
+          "  args+=( --config \"$work/config.json\" --probe-secret \"$work/probe.json\" )",
+          "else",
+          "  test \"$SSM_ConfigBase64\" = - && test \"$SSM_ProbeBase64\" = -",
+          "fi",
+          "/usr/bin/python3 -I -B /opt/terragrunt-demo/sql-backup/bootstrap.py \"${args[@]}\""
+        ]
+      }
+    }
+  ]
+}

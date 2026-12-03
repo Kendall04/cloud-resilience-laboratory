@@ -1,0 +1,74 @@
+[
+ {
+  "id": "ecs-platform",
+  "byteIdentical": true,
+  "sourceSha256": "548cfacd7b032d5d15a40c7f57c48ff097022ec1666121e2c85ad0a5a7461f8e",
+  "htmlSha256": "03a71c737b1d83825b1986cf45bbdd60451539700f741b20cdf93afe12678e9c",
+  "gates": {
+   "validate": "pass",
+   "deliver": "pass",
+   "check": "pass",
+   "browser-check": "pass"
+  }
+ },
+ {
+  "id": "ecs-network",
+  "byteIdentical": true,
+  "sourceSha256": "2a8df660187702947fb1a9b5c2ca8b122c3c8b905391c5026b037500f1295b30",
+  "htmlSha256": "e93a5c69cf55b49bd08d464ad8671dd6424f76053b1d65c1e60f83f27319e7b9",
+  "gates": {
+   "validate": "pass",
+   "deliver": "pass",
+   "check": "pass",
+   "browser-check": "pass"
+  }
+ },
+ {
+  "id": "ecs-sql-recovery",
+  "byteIdentical": true,
+  "sourceSha256": "0aa17695c99f438d742a70d59d128a2205cc4b2750de26746eaff0b14f338db0",
+  "htmlSha256": "7ac400b1cc3bf63dd3ccd5804d206db522958c6a5d5885caaa88e3e31f5d0ec3",
+  "gates": {
+   "validate": "pass",
+   "deliver": "pass",
+   "check": "pass",
+   "browser-check": "pass"
+  }
+ },
+ {
+  "id": "ecs-sql-components",
+  "byteIdentical": true,
+  "sourceSha256": "1a0df4bb87c85ebf5e28b1fd342fb2791f881644315866b3d1b01efd9cf8c94d",
+  "htmlSha256": "817f81e521d42f2759a9d4b201287b5d21f19e564fe29a450e5744a91055b43e",
+  "gates": {
+   "validate": "pass",
+   "deliver": "pass",
+   "check": "pass",
+   "browser-check": "pass"
+  }
+ },
+ {
+  "id": "ecs-trust",
+  "byteIdentical": true,
+  "sourceSha256": "1c35b23a3da45e9801a4c730d1f4b6af116c6016e95412c045ccdb73cd8fe4eb",
+  "htmlSha256": "70204ba307311c03d4a7fdca8dec2f79720121603581a0e9581f5761bfc07ce2",
+  "gates": {
+   "validate": "pass",
+   "deliver": "pass",
+   "check": "pass",
+   "browser-check": "pass"
+  }
+ },
+ {
+  "id": "ecs-delivery",
+  "byteIdentical": true,
+  "sourceSha256": "1d0b573d53444c0846a4b5522e8f7872cbc4be58603489f27bebee2cb1fcc95b",
+  "htmlSha256": "4baee654140831bb1b21d0af73bf1ab38de66eebda276a505999f4a9848fde35",
+  "gates": {
+   "validate": "pass",
+   "deliver": "pass",
+   "check": "pass",
+   "browser-check": "pass"
+  }
+ }
+]

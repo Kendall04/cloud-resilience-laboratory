@@ -1,0 +1,59 @@
+{
+  "schemaVersion": "2.2",
+  "description": "Prepare or install the authorized DEV SQL host TLS pair.",
+  "parameters": {
+    "Action": {
+      "type": "String",
+      "interpolationType": "ENV_VAR",
+      "allowedValues": [
+        "prepare-csr",
+        "install-tls"
+      ]
+    },
+    "BindingBase64": {
+      "type": "String",
+      "interpolationType": "ENV_VAR",
+      "allowedPattern": "^[A-Za-z0-9+/=]+$",
+      "maxChars": 4096
+    },
+    "ArtifactBase64": {
+      "type": "String",
+      "interpolationType": "ENV_VAR",
+      "allowedPattern": "^(-|[A-Za-z0-9+/=]+)$",
+      "maxChars": 16384
+    }
+  },
+  "mainSteps": [
+    {
+      "action": "aws:runShellScript",
+      "name": "manageSqlTls",
+      "precondition": {
+        "StringEquals": [
+          "platformType",
+          "Linux"
+        ]
+      },
+      "inputs": {
+        "timeoutSeconds": "1800",
+        "runCommand": [
+          "#!/bin/bash",
+          "set -euo pipefail",
+          "umask 077",
+          "test \"$(id -u)\" = 0",
+          ": \"${SSM_Action:?}\" \"${SSM_BindingBase64:?}\" \"${SSM_ArtifactBase64:?}\"",
+          "work=\"$(mktemp -d /run/sql-tls.XXXXXXXX)\"",
+          "trap 'rm -f -- \"$work/binding.json\" \"$work/artifact.json\"; rmdir -- \"$work\"' EXIT",
+          "printf \"%s\" \"$SSM_BindingBase64\" | base64 --decode > \"$work/binding.json\"",
+          "deadline=\"$(/usr/bin/python3 -I -B -c 'import json,sys; value=json.load(open(sys.argv[1]))[\"deadlineEpoch\"]; assert type(value) is int; print(value)' \"$work/binding.json\")\"",
+          "args=( \"$SSM_Action\" --binding \"$work/binding.json\" --deadline-unix \"$deadline\" )",
+          "case \"$SSM_Action\" in",
+          "  prepare-csr) test \"$SSM_ArtifactBase64\" = - ;;",
+          "  install-tls) printf \"%s\" \"$SSM_ArtifactBase64\" | base64 --decode > \"$work/artifact.json\"; args+=( --tls-artifact \"$work/artifact.json\" ) ;;",
+          "  *) exit 2 ;;",
+          "esac",
+          "/usr/bin/python3 -I -B /opt/terragrunt-demo/sql-backup/bootstrap.py \"${args[@]}\""
+        ]
+      }
+    }
+  ]
+}

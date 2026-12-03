@@ -1,0 +1,6 @@
+**
+!*.cs
+!SqlIncidentDetector.csproj
+!packages.lock.json
+!with-sql-ca.sh
+!Dockerfile

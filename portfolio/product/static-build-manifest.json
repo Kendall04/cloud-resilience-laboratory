@@ -1,0 +1,149 @@
+{
+  "schema": "ECS_PORTFOLIO_STATIC_V1",
+  "edition": "demo",
+  "files": [
+    {
+      "path": "architecture/index.html",
+      "bytes": 2047,
+      "sha256": "baa71bc27dd062365f533c3c8b84666c4044b2efb8be1f4b62bce09eb5faa492"
+    },
+    {
+      "path": "assets/api.mjs",
+      "bytes": 4300,
+      "sha256": "48dd12dcca551ba6e11e3f622be9f913f4bdfa7e4ca3653014e03e2388604d10"
+    },
+    {
+      "path": "assets/app.mjs",
+      "bytes": 21990,
+      "sha256": "25e2e5e92b791df08fd1b5baefedd74361c46a67667f8ab5f891f20e38c35335"
+    },
+    {
+      "path": "assets/atlas.mjs",
+      "bytes": 32359,
+      "sha256": "8b05f96b823096db1e30ed256879126cef56bb8d0e05b61071bd01a9b2f6124f"
+    },
+    {
+      "path": "assets/config.mjs",
+      "bytes": 28,
+      "sha256": "ca0cdc33e4b6c6f950b71ab16db2dbab6adfd3d1f37546ffe40d2cc14edbe6f5"
+    },
+    {
+      "path": "assets/site-routes.mjs",
+      "bytes": 770,
+      "sha256": "d30d6e3402d6ca9ff95a0fb2c1cf63a93ac48db5507ae956fd30d888482573e9"
+    },
+    {
+      "path": "assets/style.css",
+      "bytes": 12734,
+      "sha256": "eaa106cb85ea13e867e821e42b74cc37fb014b547901620f40bc26ec3bf49ba6"
+    },
+    {
+      "path": "demo/index.html",
+      "bytes": 2047,
+      "sha256": "baa71bc27dd062365f533c3c8b84666c4044b2efb8be1f4b62bce09eb5faa492"
+    },
+    {
+      "path": "diagrams/ecs-delivery.html",
+      "bytes": 826097,
+      "sha256": "aa58e757dc049b5e0a4c840bfe3d7329c0eaff46c5f4892776248a3c4e7f831c"
+    },
+    {
+      "path": "diagrams/ecs-network.html",
+      "bytes": 830095,
+      "sha256": "b7a2a7150b2a4bfd36a32b01d9871ca03bf251f3e8cb11f6d1087821fc72f95b"
+    },
+    {
+      "path": "diagrams/ecs-platform.html",
+      "bytes": 831912,
+      "sha256": "d6230bc2e83ac1af5de0cb4ce46641945da0522b3ec03fbe0f889b2898b32ce0"
+    },
+    {
+      "path": "diagrams/ecs-sql-components.html",
+      "bytes": 844983,
+      "sha256": "c5e742ccdb376b81cc132a77b872ca8b13db840089a030439ffc8065f4278c4b"
+    },
+    {
+      "path": "diagrams/ecs-sql-recovery.html",
+      "bytes": 844382,
+      "sha256": "6f901c7938bcd456791ec01492ce3b928237b22adc72e704f7a624f7c47ddc20"
+    },
+    {
+      "path": "diagrams/ecs-trust.html",
+      "bytes": 834877,
+      "sha256": "9331d7cce62812296e36f00bd1119a66f13bef951610fe4dc62067bff3f648bc"
+    },
+    {
+      "path": "HOSTING.json",
+      "bytes": 968,
+      "sha256": "a8b6e68edcaa3ec48af1fe49a8fb0739015b03187a8ab4bcf6b621f6b9721ec9"
+    },
+    {
+      "path": "index.html",
+      "bytes": 2047,
+      "sha256": "baa71bc27dd062365f533c3c8b84666c4044b2efb8be1f4b62bce09eb5faa492"
+    },
+    {
+      "path": "reading/ecs-delivery.html",
+      "bytes": 236740,
+      "sha256": "185d94f2fd342deaf2c706d4dd6807284bf78e4deee36d73391f6c5e4fbb72a5"
+    },
+    {
+      "path": "reading/ecs-network.html",
+      "bytes": 241723,
+      "sha256": "7a22a195e48d17c9050c0db7d661b0b66cfc95b7430fa8b2bc6cdb09e3618825"
+    },
+    {
+      "path": "reading/ecs-platform.html",
+      "bytes": 243535,
+      "sha256": "ca9d498cd1949ba41212ae287cb1f9422ac5126b8f28060e268c72618298ba90"
+    },
+    {
+      "path": "reading/ecs-sql-components.html",
+      "bytes": 258536,
+      "sha256": "bec775570d0143d2a6d350f3c859949e67847f707756b5e1392a1d6a1394b06f"
+    },
+    {
+      "path": "reading/ecs-sql-recovery.html",
+      "bytes": 258673,
+      "sha256": "59b0fa960907d6d278e8e5fba0372d7bf916b571f180a52348bbe7f6a1554598"
+    },
+    {
+      "path": "reading/ecs-trust.html",
+      "bytes": 246829,
+      "sha256": "5af2033709f7fa5c16ce225fcddbb66bebb3599ef5d6c865672f0b9e8f08b5ad"
+    },
+    {
+      "path": "sources/ecs-delivery.json",
+      "bytes": 6348,
+      "sha256": "1d0b573d53444c0846a4b5522e8f7872cbc4be58603489f27bebee2cb1fcc95b"
+    },
+    {
+      "path": "sources/ecs-network.json",
+      "bytes": 7953,
+      "sha256": "2a8df660187702947fb1a9b5c2ca8b122c3c8b905391c5026b037500f1295b30"
+    },
+    {
+      "path": "sources/ecs-platform.json",
+      "bytes": 7647,
+      "sha256": "548cfacd7b032d5d15a40c7f57c48ff097022ec1666121e2c85ad0a5a7461f8e"
+    },
+    {
+      "path": "sources/ecs-sql-components.json",
+      "bytes": 11460,
+      "sha256": "1a0df4bb87c85ebf5e28b1fd342fb2791f881644315866b3d1b01efd9cf8c94d"
+    },
+    {
+      "path": "sources/ecs-sql-recovery.json",
+      "bytes": 13262,
+      "sha256": "0aa17695c99f438d742a70d59d128a2205cc4b2750de26746eaff0b14f338db0"
+    },
+    {
+      "path": "sources/ecs-trust.json",
+      "bytes": 8896,
+      "sha256": "1c35b23a3da45e9801a4c730d1f4b6af116c6016e95412c045ccdb73cd8fe4eb"
+    }
+  ],
+  "contentSHA256": "e1ba320e6c20a0d3a6ccb00756703b240f35b299e7b2eedcdc9c502af8ab93a7",
+  "awsCredentials": false,
+  "awsProxy": false
+}
