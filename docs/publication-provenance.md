@@ -1,7 +1,7 @@
 # Publication provenance
 
 This code was selected from the completed lab at source revision
-62881cf7ba956a2a5cf00278a935488d4fb720ba. The Git history of that workspace
+dd1c4644e021b8cf5b3809130282ebbf5993eff6. The Git history of that workspace
 is private. Historical commit identifiers in evidence identify original inputs.
 
 - [Demonstrated results](RESULTS.md) describes historical DEV experiments.

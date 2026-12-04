@@ -1,7 +1,7 @@
 # ECS V2 recovery and security work — 5 November 2026
 
 This is the current implementation/evidence record. It supplements the successful
-[DEV deployment](DEV-V2-20261105.md); historical recovery fixtures are not evidence
+[DEV deployment](RESULTS.md); historical recovery fixtures are not evidence
 of a new cold recovery. Starting main: `a913a822492b633784eda15758d1feaf43a7c051`.
 
 **Later operation, November 6:** the Sentinel incident and retention record, kept in the private history,

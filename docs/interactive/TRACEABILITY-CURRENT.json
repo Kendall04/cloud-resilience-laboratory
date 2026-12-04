@@ -6,7 +6,7 @@
     "demo-api/deploy/sql-trust/README.md": "feeb4582c1d6c198607f198d10f32bc26a8e8938eafb76d26953968d116f892a",
     "demo-api/terragrunt-demo/Data/RuntimeDatabasePermissions.cs": "4f1a7213490ce1acd05edef4971d7eb724cfc678319f065cb5b682d1d6733e98",
     "demo-api/terragrunt-demo/Services/IEncryptionService.cs": "0ee50d6d169ce89185246b4df2f5328cb3dfef827899443de6523587c54fe4b3",
-    "docs/V2-TRUST-AND-THREATS.md": "a7cd67bca2f8f0d97cda3e5de86adbfdd550786127b678488d0240adeb09651d",
+    "docs/V2-TRUST-AND-THREATS.md": "1a484c1a6a5afdd2acc5b3793dfadc780465dee6e53c51ed3806d213b9e98622",
     "operations/sql-backup/SqlBackup/NativeSql.cs": "098281d1521bae35ee68f8ca7546f9592168a38bf66def075f9e3539eaeb368f",
     "operations/sql-backup/SqlBackup/S3Store.cs": "6da0581d8a94820fc2453f919026180eda8a53773085e4d70bc1a90581bcc7db",
     "operations/sql-backup/image/bootstrap.py": "3f72e327bb6d847ef89119d4d91dd5f5e558331ba8e81a57452389a3618d8422",

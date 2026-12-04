@@ -592,7 +592,7 @@
   "residual_aws_sessions": "NOT_APPLICABLE_NO_LIVE_DEPLOYMENT",
   "live": "UNVERIFIED_NOT_DEPLOYED",
   "approved_contract_sha256": {
-    "specs/iam-hardening/spec.md": "1a0af399f2372445716affd5dd5dda365febf2dc032cab180d8e950b1b6408cb",
-    "specs/iam-hardening/plan.md": "e8452fbe222d8c7d65dd108f06186f6a5f623d7a5b4749a803794b5c89e1fae3"
+    "specs/iam-hardening/spec.md": "4e107386ad7cbdec32e774dc56f5f688e190682b9cad85671365fe62e02b431e",
+    "specs/iam-hardening/plan.md": "eda56c139ff4f2cb779f067c06132ea101458042bb4e1db436dc557ed267b627"
   }
 }

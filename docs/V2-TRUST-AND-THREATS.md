@@ -9,8 +9,8 @@ evidence and recovery results belong in [the operational record](V2-RECOVERY-SEC
 
 Diagram-only reconciliation, 6 November 2026: the flow below now exposes the
 reports queue and private NAT probe already implemented in the portable runtime.
-See the [dated V2 atlas](interactive/V2-INDEX.md) for source-linked views, current
-placement and the separation between Sentinel observation and ASG/E13 recovery.
+See the [diagram atlas](interactive/CURRENT-INDEX.md) for source-linked views and the
+current placement of the ASG/E13 NAT recovery.
 This annotation does not renew the security review or certify 12–24h monitoring.
 
 ```mermaid

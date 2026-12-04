@@ -24,20 +24,20 @@ roles and registers a revision, whereas emergency rollback uses an existing-colo
 flip. The remaining app-CD fallback in the infrastructure readiness job must be
 accounted for; a role cannot be assumed unused from its legacy label.
 
-Evidence anchors:
+Evidence anchors (files retired since the baseline link to their preserved copies in [`ci/authority/retired`](../../ci/authority/retired)):
 
-- [IAM scopes and trust subjects](../../terraform/infra/shared/modules/iam_github/locals.tf),
-  [infrastructure CD](../../terraform/infra/shared/modules/iam_github/github_terragrunt_cd.tf),
-  [delivery roles](../../terraform/infra/shared/modules/iam_github/github_delivery_split.tf),
-  [legacy/rollback roles](../../terraform/infra/shared/modules/iam_github/github_ecs_blue_green.tf).
+- [IAM scopes and trust subjects](../../ci/authority/retired/terraform/infra/shared/modules/iam_github/locals.tf.txt),
+  [infrastructure CD](../../ci/authority/retired/terraform/infra/shared/modules/iam_github/github_terragrunt_cd.tf.txt),
+  [delivery roles](../../ci/authority/retired/terraform/infra/shared/modules/iam_github/github_delivery_split.tf.txt),
+  [legacy/rollback roles](../../ci/authority/retired/terraform/infra/shared/modules/iam_github/github_ecs_blue_green.tf.txt).
 - [Deployment sequence](../../scripts/ecs-blue-green-deploy.sh),
   [runtime template](../../demo-api/deploy/task-definition.template.json),
-  [runtime permissions](../../terraform/infra/apps/fargate/demo.tf),
-  [ECS role trusts](../../terraform/infra/apps/fargate/modules/ecs_service/iam.tf).
+  [runtime permissions](../../ci/authority/retired/terraform/infra/apps/fargate/demo.tf.txt),
+  [ECS role trusts](../../ci/authority/retired/terraform/infra/apps/fargate/modules/ecs_service/iam.tf.txt).
 - [Manifest rollback](../../.github/workflows/rollback-manifest.yml),
-  [emergency flip](../../.github/actions/ecs-blue-green/action.yml),
+  [emergency flip](../../ci/authority/retired/.github/actions/ecs-blue-green/action.yml.txt),
   [infrastructure readiness fallback](../../.github/workflows/cd.yml),
-  [cleanup identity](../../terraform/infra/apps/fargate/iam_lambda_scale_down.tf).
+  [cleanup identity](../../ci/authority/retired/terraform/infra/apps/fargate/iam_lambda_scale_down.tf.txt).
 - [Architecture](../../terraform/docs/architecture.md),
   [delivery](../../terraform/docs/deployment.md),
   [security](../../terraform/docs/secrets-strategy.md),
@@ -252,7 +252,7 @@ recovery. Reallocated sensitive operations must remain available through their
 explicitly authorized path. Do not make required workflows unusable to satisfy
 negative security tests.
 
-Preserve [E3 readiness](../deployment-readiness-promotion/spec.md), its current
+Preserve [E3 readiness](../../docs/delivery.md#from-merge-to-dev-deployment), its current
 implementation/knowledge capture, permanent `/health` liveness and the accepted
 bounded observation-to-switch consistency model. E1 adds authority protection;
 it does not reopen that feature or demand an atomic ECS/ALB transaction.
